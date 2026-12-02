@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="{{ ui_lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf }}">
+  <title>{{ _('Batchexport') }} · DICOM Export</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/privacy.css">
+<script src="/i18n.js"></script><script src="/static/language.js" defer></script></head>
+<body>
+  <header class="topbar">
+    <div><p class="eyebrow">DICOM · BATCH</p><h1>{{ _('Batchexport') }}</h1><p class="subtitle">{{ _('Plak Excel-regels en verwerk onderzoeken één voor één.') }}</p></div>
+    {% include '_navigation.html' %}
+  </header>
+  <main class="page">
+    <div id="message" class="message" hidden></div>
+    <section class="panel">
+      <p class="eyebrow">{{ _('STAP 1') }}</p>
+      <h2>{{ _('Project en Excel-gegevens') }}</h2>
+      <p id="modeExplanation">{{ _('Kies hoe de onderzoeken voor dit batchproject worden gevonden.') }}</p>
+      <div class="form-grid two">
+        <label><span>{{ _('Projectnaam') }}</span><input id="projectName" required maxlength="100" autocomplete="off" placeholder="{{ _('Bijvoorbeeld: Onderzoeksproject 2026') }}"></label>
+        <label><span>{{ _('Onderzoeken zoeken met') }}</span><select id="queryMode" data-direct-key="{{ direct_query_key }}"><option value="{{ direct_query_key }}">{{ _('Onderzoeksnummer') if direct_query_key == 'StudyID' else _('Accessionnummer') }}</option><option value="PatientID">{{ _('Patiëntnummer') }}</option></select></label>
+        <label><span>{{ _('Exportprofiel') }}</span><select id="exportProfile" required><option value="">{{ _('Profielen laden…') }}</option></select></label>
+      </div>
+      <div id="rawExportWarning" class="message error" hidden><strong>{{ _('Let op: onbewerkte export') }}</strong><p>{{ _('De beelden worden zonder filtering en zonder anonimisering opgeslagen. Patiëntgegevens blijven volledig aanwezig.') }}</p><label class="confirm"><input id="confirmRawExport" type="checkbox"> {{ _('Ik begrijp dat deze export herkenbare patiëntgegevens bevat.') }}</label></div>
+      <div id="patientWarning" class="warning-legend" hidden><span></span><div><strong>{{ _('Minder geautomatiseerde werkwijze') }}</strong><br>{{ _('Ieder patiëntnummer moet afzonderlijk worden opgezocht. Onderzoeken, series en gewenste patiëntgegevens moeten handmatig worden gecontroleerd en geselecteerd. Bij grote exports kan dit veel tijd kosten.') }}</div></div>
+      <div id="pasteArea"><label id="pasteLabel"><span>{{ _('Gegevens uit Excel') }}</span><textarea id="paste" rows="9" placeholder="{{ _('Plak hier een tabel of één losse Excel-kolom') }}"></textarea></label><p class="help" id="pasteHelp">{{ _('Elke Excel-rij wordt één onderzoek. Een aanvullende losse kolom moet precies evenveel regels bevatten.') }}</p><div class="toolbar"><button id="preview" class="primary" type="button">{{ _('Gegevens invoeren') }}</button></div></div>
+      <div id="importSuccess" class="message" hidden></div>
+    </section>
+    <section class="panel" id="previewPanel" hidden>
+      <p class="eyebrow">{{ _('STAP 2') }}</p>
+      <h2>{{ _('Gegevens controleren') }}</h2>
+      <div class="warning-legend"><span></span>{{ _('Geel betekent dat dezelfde huidige waarde meerdere keren voorkomt, bijvoorbeeld wanneer één patiënt meerdere onderzoeken heeft. Dit is een aandachtspunt en blokkeert de batch niet.') }}</div>
+      <div id="requiredColumnHint" class="message error"></div>
+      <p class="help">{{ _('Kies boven iedere kolom wat deze betekent. U kunt ontbrekende gegevens aanvullen, een lege kolom of een lege rij toevoegen en overbodige onderdelen verwijderen.') }}</p>
+      <div class="toolbar"><button id="addEmptyColumn" type="button">{{ _('Lege kolom toevoegen') }}</button><button id="addEmptyRow" type="button">{{ _('Lege rij toevoegen') }}</button></div>
+      <div class="table-scroll" id="dataTable"><table><thead id="headers"></thead><tbody id="rows"></tbody></table></div>
+      <label class="confirm"><input id="confirmBatch" type="checkbox"> {{ _('Ik heb de onderzoeksnummers en gewenste gegevens gecontroleerd.') if direct_query_key == 'StudyID' else _('Ik heb de accessionnummers en gewenste gegevens gecontroleerd.') }}</label>
+      <button id="start" class="primary large" type="button" disabled>{{ _('Batch starten') }}</button>
+    </section>
+    <section class="panel" id="patientPanel" hidden>
+      <p class="eyebrow">{{ _('HANDMATIGE SELECTIE') }}</p><h2 id="patientProgress">{{ _('Patiënt selecteren') }}</h2>
+      <div id="patientLookupBusy" class="busy" hidden>{{ _('Onderzoeken zoeken…') }}</div><div id="patientStudies" class="study-list"></div>
+      <div id="patientMapping" hidden><h3>{{ _('Gewenste patiëntgegevens') }}</h3><div class="form-grid two"><label><span>{{ _('Gewenst patiëntnummer') }}</span><input id="patientDesiredId" maxlength="64"></label><label><span>{{ _('Gewenste patiëntennaam') }}</span><input id="patientDesiredName" maxlength="64"></label></div><button id="savePatient" class="primary" type="button">{{ _('Patiëntselectie opslaan en doorgaan') }}</button></div>
+      <div id="completedPatients"></div>
+      <button id="startPatientBatch" class="primary large" type="button" disabled>{{ _('Batch starten') }}</button>
+    </section>
+    <section class="panel"><h2>{{ _('Belangrijk') }}</h2><p class="help">{{ _('Batch-export bevat nooit een viewer of project-ZIP. Onderzoeken worden één voor één verwerkt en als losse DICOM-bestanden opgeslagen onder de nieuwe PatientID.') }}</p></section>
+  </main>
+  <dialog id="requiredColumnDialog" aria-labelledby="requiredColumnTitle">
+    <h2 id="requiredColumnTitle">{{ _('Verplichte kolom ontbreekt') }}</h2>
+    <p id="requiredColumnText"></p>
+    <form method="dialog"><button class="primary" autofocus>{{ _('Kolom selecteren') }}</button></form>
+  </dialog>
+  <script src="/static/batch.js" defer></script>
+</body>
+</html>

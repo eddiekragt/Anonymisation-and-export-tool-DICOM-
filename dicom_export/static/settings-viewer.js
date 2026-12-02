@@ -1,0 +1,4 @@
+const viewerFile=el('viewerFile');viewerFile.accept='.exe,.zip';viewerFile.closest('label').querySelector('span').textContent=T('Portable viewer (EXE of ZIP)');
+async function loadViewer(){const data=await loadSettings();el('viewerState').textContent=data.settings.viewer_version?`Weasis ${data.settings.viewer_version}`:T('Geen portable viewer geladen.')}
+el('viewerForm').onsubmit=async event=>{event.preventDefault();const body=new FormData();body.append('version',el('viewerVersion').value.trim());body.append('viewer',el('viewerFile').files[0]);try{const response=await fetch('/api/settings/viewer',{method:'POST',headers:{'X-CSRF-Token':csrf},body}),data=await response.json();if(!response.ok)throw new Error(data.error);message(T('Viewer opgeslagen. SHA-256: {sha}',{sha:data.sha256}));event.target.reset();await loadViewer()}catch(error){message(error.message,true)}};
+ loadViewer().catch(error=>message(error.message,true));

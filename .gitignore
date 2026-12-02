@@ -1,0 +1,22 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv
+venv/
+dist/
+offline/
+offline-assets/
+
+# Runtime state, local configuration and generated exports
+data/
+*.zip
+*.log
+*.db
+
+# Local development
+.env
+node_modules
+test-results/
+playwright-report/
+*.code-workspace
+TODO*.md

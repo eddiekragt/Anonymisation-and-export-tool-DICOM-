@@ -1,0 +1,70 @@
+DICOM ANONIMISERINGSEXPORT - OFFLINE WINDOWS SERVER 2022
+(English version: README.txt)
+
+INSTALLEREN
+1. Pak de volledige ZIP uit, bijvoorbeeld naar C:\DICOM-Anonimiseringsexport.
+2. Maak data aan en kopieer settings.example.json naar data\settings.json.
+   Pas daarin eventueel web_port aan (1 t/m 65535; standaard 8095).
+3. Start INSTALLATIE.bat als administrator. De installer controleert het pakket,
+   maakt de firewallregel en vraagt bij een lege gebruikersdatabase tweemaal
+   verborgen om een sterk wachtwoord voor het lokale account beheer.
+4. Start de toepassing met START.bat en open de URL die wordt getoond.
+5. Meld aan als beheer met het tijdens installatie gekozen wachtwoord, of als lid
+   van de standaard AD-beheergroep DICOM-EXPORT-BEHEER.
+
+LDAP/AD-AANMELDING (GEEN SSO)
+Gebruikers melden aan met hun AD-gebruikersnaam en wachtwoord. De applicatie bindt
+via StartTLS bij ldap.example.invalid en slaat het wachtwoord niet op. De
+bewezen memberOf-methode uit de losse groepentest wordt gebruikt: directe groepen
+worden gelezen en bovenliggende groepen worden vervolgens één voor één gevolgd.
+
+De AD-beheergroep staat standaard op DICOM-EXPORT-BEHEER en is op /settings
+aanpasbaar. Een beheerder bepaalt daar ook welke andere groepen toegang hebben. Het
+lokale account beheer blijft beschikbaar als noodtoegang bij een LDAP-storing.
+Na een succesvolle groepscontrole registreert de applicatie de AD-gebruiker
+automatisch met naam, rol, laatst waargenomen groepen en laatste login. Dit
+overzicht staat direct op de beheerpagina /settings.
+
+BEHEERPAGINA'S
+/settings opent met AD-beheer/toegangsgroepen en geregistreerde gebruikers. Een
+lokale gebruiker is aanklikbaar om naam, rol, status en wachtwoord te wijzigen.
+Beheer kan ook extra lokale terugvalaccounts toevoegen; deze werken onafhankelijk
+van AD en hoeven hun wachtwoord niet bij de eerste login te wijzigen.
+
+LDAP-verbinding en certificaat, Q/R en DICOM, bewaring en serverbelasting,
+viewerbeheer, anonimisatieprofiel en filters hebben elk een eigen beheerpagina en
+staan als knoppen bovenaan. Alleen na het opslaan van DICOM-instellingen herstart
+de applicatie automatisch. Het laatste actieve lokale beheeraccount kan niet
+worden uitgeschakeld of gedegradeerd.
+
+Op /settings stelt beheer in hoeveel minuten een ZIP na de eerste download nog
+beschikbaar blijft. Iedere nieuwe download start deze termijn opnieuw. Daarna worden
+de ZIP en tijdelijke taakgegevens automatisch verwijderd.
+
+TAAL
+De gebruikersinterface is beschikbaar in het Nederlands en het Engels. Iedere
+gebruiker wisselt zelf via de taalkeuze bovenin; die keuze wordt per browser
+onthouden. Beheer stelt onder Webinstellingen de standaardtaal in (standaard Engels).
+
+ENKELE EXPORT
+In stap 2 zijn onderzoeken te sorteren op datum en te filteren op onderzoeksnummer,
+modaliteit, datum (dd-mm-jjjj) en beschrijving, met wildcards * en ?. Geselecteerde
+onderzoeken die door een filter verborgen zijn, blijven geselecteerd met een
+waarschuwing. De ZIP heet naar de nieuwe patiënt-ID en/of nieuwe patiëntnaam.
+
+WERKING
+Waitress luistert rechtstreeks op 0.0.0.0 via web_port uit data\settings.json. IIS, ARR, URL Rewrite en Windows
+Authentication worden niet gebruikt of geïnstalleerd. Lokale gebruikers staan met
+gehashte wachtwoorden in data\exports.sqlite3; AD-wachtwoorden worden niet bewaard.
+
+LOGS
+- data\logs\application.log: applicatie, loginpogingen, protocol en request-ID's.
+- data\logs\installatie-*.log: pakket- en firewallinstallatie.
+Wachtwoorden, sessietokens en patiëntgegevens worden niet in deze logs geschreven.
+
+Bij problemen controleert u of START.bat nog draait, of de ingestelde webpoort luistert en of de
+poortspecifieke firewallregel "DICOM Anonimiseringsexport TCP <poort>" actief is.
+START.bat controleert voortaan of Python blijft draaien en of /login antwoordt. Een
+startfout staat in data\logs\start-stderr.log en data\logs\application.log. Voer na
+een oudere installatie INSTALLATIE.bat opnieuw uit; die verwijdert alleen de oude
+sitebinding met de naam "DICOM Anonimiseringsexport", zodat TCP 8075 vrijkomt.

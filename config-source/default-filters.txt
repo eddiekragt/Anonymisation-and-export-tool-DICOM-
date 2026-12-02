@@ -1,0 +1,252 @@
+Name
+31000
+Inclusion criteria 
+AND
+Rules
+Tag	Condition 	Index 	Value	
+SeriesNumber
+
+Is not equal to
+-1
+31000
+
+Name
+Aidence
+Inclusion criteria 
+AND
+Rules
+Tag	Condition 	Index 	Value	
+SeriesDescription
+
+Does not contain
+-1
+Nodule analysis
+SeriesDescription
+
+Does not contain
+-1
+Veye
+StationName
+
+Is not equal to
+-1
+AIDENCE_VEYE
+
+Name
+AIdoc
+Inclusion criteria 
+AND
+Rules
+Tag	Condition 	Index 	Value	
+SeriesDescription
+
+Does not contain
+-1
+AIDOC
+
+Name
+Burned In Annotation
+Inclusion criteria 
+AND
+Rules
+Tag	Condition 	Index 	Value	
+BurnedInAnnotation
+
+Is not equal to
+-1
+YES
+SeriesDescription
+
+Does not contain
+-1
+Smart Prep
+
+Name
+Contextflow
+Inclusion criteria 
+AND
+Rules
+Tag	Condition 	Index 	Value	
+SeriesDescription
+
+Does not contain
+-1
+Nodule Detection
+SeriesDescription
+
+Does not contain
+-1
+contextflow
+SeriesDescription
+
+Does not contain
+-1
+ADVANCE Chest CT
+SopClassUid
+
+Is not equal to
+-1
+1.2.840.10008.5.1.4.1.1.7.4
+
+Name
+Documenten
+Inclusion criteria 
+AND
+Rules
+Tag	Condition 	Index 	Value	
+SopClassUid
+
+Is not equal to
+-1
+1.2.840.10008.5.1.4.1.1.104.1
+SopClassUid
+
+Is not equal to
+-1
+1.2.840.10008.5.1.4.1.1.7.2
+
+Name
+ISP
+Inclusion criteria 
+AND
+Rules
+Tag	Condition 	Index 	Value	
+SeriesDescription
+
+Does not contain
+-1
+Lung Nodule Assessment
+
+Name
+Modaliteiten
+Inclusion criteria 
+AND
+Rules
+Tag	Condition 	Index 	Value	
+Modality
+
+Is not equal to
+-1
+SR
+Modality
+
+Is not equal to
+-1
+DOC
+Modality
+
+Is not equal to
+-1
+RTDOSE
+Modality
+
+Is not equal to
+-1
+RTSTRUCT
+Modality
+
+Is not equal to
+-1
+RTPLAN
+
+Name
+NUC
+Inclusion criteria 
+AND
+Rules
+Tag	Condition 	Index 	Value	
+SeriesDescription
+
+Does not contain
+-1
+ScreenCap
+SeriesDescription
+
+Does not contain
+-1
+4DM
+
+Name
+Presentation State
+Inclusion criteria 
+OR
+Rules
+Tag	Condition 	Index 	Value	
+Modality
+
+Is not equal to
+-1
+PR
+
+Name
+Rapid
+Inclusion criteria 
+AND
+Rules
+Tag	Condition 	Index 	Value	
+SeriesDescription
+
+Does not contain
+-1
+RAPID
+StationName
+
+Is not equal to
+-1
+RAPID
+
+Name
+SBI
+Inclusion criteria 
+AND
+Rules
+Tag	Condition 	Index 	Value	
+SeriesDescription
+
+Does not contain
+-1
+SBI
+SopClassUid
+
+Is not equal to
+-1
+1.2.840.10008.5.1.4.1.1.7
+
+Name
+Summary
+Inclusion criteria 
+AND
+Rules
+Tag	Condition 	Index 	Value	
+ImageComments
+
+Is not equal to
+-1
+Patient Information
+SeriesDescription
+
+Does not contain
+-1
+Dose Info
+SeriesDescription
+
+Does not contain
+-1
+SUMMARY
+SeriesDescription
+
+Does not contain
+-1
+Dose Report
+SeriesDescription
+
+Does not contain
+-1
+Summary
+SeriesDescription
+
+Does not contain
+-1
+PatientReport
+
+

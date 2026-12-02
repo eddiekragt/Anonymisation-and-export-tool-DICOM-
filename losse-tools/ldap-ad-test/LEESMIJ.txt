@@ -1,0 +1,45 @@
+DICOM LDAP/AD VERBINDINGSTEST
+(English version: README.txt)
+
+Dit hulpmiddel staat los van de anonimiseringsexport en wijzigt geen AD-gegevens.
+Het voert uitsluitend DNS-, TCP-, StartTLS-, bind- en zoekacties uit.
+
+Standaardconfiguratie uit de aangeleverde afbeelding:
+- Server: ldap.example.invalid
+- TLS: kies bij starten StartTLS op 389 of directe LDAPS op 636
+- Realm: example.invalid
+- Zoekbasis: DC=example,DC=invalid
+- Loginattribuut: sAMAccountName
+- Naamvelden: givenName en sn
+- Groepsattribuut: memberOf
+- Directe groepen: memberOf, gelijk aan de basis van Get-ADUser
+- Geneste groepen: server-side matching-rule én lokale recursieve LDAP-opvraging
+- Certificaatverificatie: uit
+
+GEBRUIK
+1. Pak de ZIP uit op de server waarop de test moet draaien.
+2. Start START-LDAP-TEST.bat.
+3. Vul een AD-account en wachtwoord in het Windows-venster in.
+4. Bekijk de uitvoer en het bestand logs\ldap-test-*.log.
+
+Het wachtwoord wordt niet opgeslagen of gelogd. De test logt wel het opgezochte
+account, de geleverde profielattributen, groepslidmaatschappen en certificaatgegevens.
+Gebruik daarom een afgeschermde map voor de logs.
+
+GROEPEN
+Na het gebruikersaccount toont de test eerst het ruwe memberOf-attribuut en daarna
+een gesorteerd overzicht van directe en geneste groepen. In dit overzicht staan de
+leesbare groepsnaam, eventuele omschrijving en het volledige DN. De primaire groep
+(meestal Domain Users) staat niet altijd in memberOf en kan door AD buiten deze
+keten worden gehouden.
+
+CERTIFICAAT WEL CONTROLEREN
+Voer vanuit PowerShell uit:
+  .\LDAP-TEST.ps1 -VerifyCertificate
+
+Als dit mislukt maar de standaardtest slaagt, is de LDAP-functie bruikbaar maar is
+de certificaatketen of hostnaam op de server nog niet vertrouwd.
+
+Niet-interactieve keuze van TLS-methode:
+  .\LDAP-TEST.ps1 -TlsMode StartTLS
+  .\LDAP-TEST.ps1 -TlsMode LDAPS

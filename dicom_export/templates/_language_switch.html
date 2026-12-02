@@ -1,0 +1,1 @@
+<label class="language-switch"><span class="sr-only">{{ _('Taal') }}</span><select data-language-switch aria-label="{{ _('Taal') }}">{% for code, name in ui_languages.items() %}<option value="{{ code }}"{% if code == ui_lang %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>

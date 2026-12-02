@@ -1,0 +1,29 @@
+DICOM LDAP/AD GROEPENTEST
+(English version: README.txt)
+
+Dit is een los testhulpmiddel. Het wijzigt niets aan de anonimiseringsexport en
+schrijft niets naar Active Directory.
+
+WERKING
+1. Start START-GROEPENTEST.bat.
+2. Kies dezelfde TLS-methode waarmee de eerdere LDAP-test werkte.
+3. Meld aan met het te testen AD-account.
+4. De tool leest rechtstreeks het memberOf-attribuut, dezelfde groepsbron die
+   Get-ADUser -Properties MemberOf gebruikt.
+5. Daarna volgt de tool ook bovenliggende groepen en toont alle gevonden groepen.
+
+Het wachtwoord wordt niet opgeslagen of gelogd. De volledige technische uitvoer
+staat in logs\ldap-test-*.log. Als geen AD-groepen verschijnen, zijn vooral de
+regels memberOf_count, Direct_memberOf_count en Server_chain_count van
+belang.
+De regel Returned_attribute_names laat exact zien welke schrijfwijze de
+LDAP-server voor de attributen gebruikt.
+De attributenlijsten worden expliciet als .NET string[] verstuurd voor
+compatibiliteit met Windows PowerShell 5.1.
+
+Standaardwaarden:
+- Server: ldap.example.invalid
+- Realm: example.invalid
+- Zoekbasis: DC=example,DC=invalid
+- StartTLS: poort 389
+- LDAPS: poort 636

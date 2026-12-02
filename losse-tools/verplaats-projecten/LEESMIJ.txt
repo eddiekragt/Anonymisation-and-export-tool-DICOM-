@@ -1,0 +1,90 @@
+PROJECTMAPPEN NAAR NETWERKSHARE KOPIËREN EN DAARNA OPRUIMEN
+(English version: README.txt)
+
+Dit hulpmiddel staat los van de anonimiseringsexport zelf. Het bestaat uit
+TWEE losse scripts die onder TWEE VERSCHILLENDE ACCOUNTS draaien, omdat het
+account met toegang tot de netwerkshare daar alleen kopieerrechten heeft
+(geen verwijderrechten):
+
+STAP 1 — KOPIËREN (account met alleen kopieerrechten naar de share)
+  KOPIEER-PROJECTEN-NAAR-SHARE.ps1   het script zelf
+  START-KOPIEREN.bat                 start het zichtbaar (testen/foutzoeken)
+  START-KOPIEREN-VERBORGEN.vbs       start het onzichtbaar op de achtergrond
+
+  Kopieert voltooide batchprojectmappen vanuit de lokale bronmap (de map
+  waar dicom_export batchprojecten in aanmaakt, ingesteld via
+  batch_output_path) naar de netwerkshare. Zet na een geslaagde kopie een
+  klein vlagbestand (overgezet.flag) in de LOKALE projectmap — niet op de
+  share.
+
+STAP 2 — OPRUIMEN (ander account, dat wél verwijderrechten heeft lokaal)
+  VERWIJDER-GEKOPIEERDE-PROJECTEN.ps1   het script zelf
+  START-OPRUIMEN.bat                    start het zichtbaar (testen/foutzoeken)
+  START-OPRUIMEN-VERBORGEN.vbs          start het onzichtbaar op de achtergrond
+
+  Controleert periodiek dezelfde bronmap op projectmappen met dat
+  vlagbestand erin, en verwijdert die dan pas. Zo wordt een projectmap
+  nooit verwijderd vóórdat die veilig op de share staat.
+
+Samen zorgen deze twee scripts ervoor dat de bronmap na verloop van tijd
+leegraakt, ook al kan geen van beide accounts dit in zijn eentje (kopiëren
++ verwijderen) doen.
+
+Beide scripts draaien continu op de achtergrond (een lus met een interval,
+standaard elke 15 minuten) totdat het proces wordt beëindigd, bijvoorbeeld
+bij afmelden, herstarten of via Taakbeheer. Het zijn dus geen taken die
+één keer draaien en stoppen.
+
+Een projectmap wordt pas gekopieerd zodra daarin het bestand
+project_rapport.csv staat. Dat bestand verschijnt pas als de hele
+batch-export van dat project is afgerond (zie dicom_export/jobs.py:
+write_project_overview in de hoofdapplicatie). Projectmappen zonder dat
+bestand zijn nog in bewerking en worden overgeslagen.
+
+Voorbeeld van de bestandsstructuur na de kopieerstap, vóór het opruimen:
+  bronmap\
+    project1\
+      project_rapport.csv
+      <patiëntmap>\...
+      overgezet.flag          <- door stap 1 gezet, ná succesvolle kopie
+    project2\
+      project_rapport.csv     <- nog geen overgezet.flag: nog niet gekopieerd
+      <patiëntmap>\...
+
+Bestaat er op de netwerkshare al een map met dezelfde projectnaam, dan
+wordt er een tijdstempel achter de naam geplakt zodat niets wordt
+overschreven.
+
+CONFIGUREREN
+Open KOPIEER-PROJECTEN-NAAR-SHARE.ps1 en vul bovenin de parameters in:
+  $SourceFolder      = de lokale bronmap (batch_output_path)
+  $DestinationFolder = het volledige netwerkshare-pad, bijv. \\server\share\DICOM-Anon-Exports
+  $IntervalMinutes   = hoe vaak (in minuten) er gecontroleerd wordt op nieuw
+                       voltooide projecten; standaard 15.
+
+Open VERWIJDER-GEKOPIEERDE-PROJECTEN.ps1 en vul bovenin dezelfde
+$SourceFolder in als bij KOPIEER-PROJECTEN-NAAR-SHARE.ps1 (en eventueel een
+eigen $IntervalMinutes).
+
+GEBRUIK (voor elk van de twee scripts, zie tabel hierboven)
+- Met zichtbaar venster (handig om te testen/foutzoeken): start het
+  bijbehorende START-*.bat-bestand. Het venster blijft open en toont elke
+  ronde, in plaats van meteen te verdwijnen.
+- Onzichtbaar op de achtergrond (aanbevolen voor dagelijks gebruik): start
+  het bijbehorende START-*-VERBORGEN.vbs-bestand. Er verschijnt geen
+  venster; het proces blijft gewoon draaien tot afmelden/herstarten of tot
+  je het handmatig stopt via Taakbeheer (zoek naar "powershell.exe" of de
+  scriptnaam).
+- Automatisch bij opstarten zonder Taakplanner-toegang: plaats een
+  snelkoppeling naar het betreffende -VERBORGEN.vbs-bestand in de
+  opstartmap van het gebruikte account: %APPDATA%\Microsoft\Windows\Start
+  Menu\Programs\Startup. Let op: dit start pas zodra dat account
+  interactief inlogt, niet al vóór het inloggen bij het opstarten van
+  Windows zelf. Doe dit voor BEIDE scripts, elk onder het eigen account.
+- Met Taakplanner-toegang (via het infra-/serverbeheerteam): registreer
+  beide scripts los van elkaar, elk onder het eigen account, met trigger
+  "Bij het opstarten".
+
+Logbestanden staan in de map logs: één bestand per keer dat een proces is
+gestart, met daarin een regel per kopieer-/verwijderactie of fout zolang
+het draait.

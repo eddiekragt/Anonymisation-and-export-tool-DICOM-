@@ -1,0 +1,40 @@
+<link rel="stylesheet" href="/static/navigation.css">
+<link rel="stylesheet" href="/static/branding.css">
+<meta name="application-branding" data-title="{{ application_title }}" data-logo="{{ application_logo }}">
+{% macro nav_link(path, label, selected=false) -%}
+<a class="button light nav-link{% if selected %} active{% endif %}" href="{{ path }}"{% if selected %} aria-current="page"{% endif %}>{{ label }}</a>
+{%- endmacro %}
+{% set application_paths = ['/settings/ldap', '/settings/dicom', '/settings/batch', '/settings/resources', '/settings/viewer', '/settings/branding'] %}
+{% set profile_active = request.path == '/settings/export-profiles' or request.path.startswith('/settings/export-profiles/') %}
+<div class="account-actions">
+  {% if application_logo %}<img class="application-logo" src="/branding/{{ application_logo }}" alt="{{ application_title }}">{% endif %}
+  <span class="account-name">{{ nav_user }}</span>
+  {% include '_language_switch.html' %}
+  <button class="button light nav-logout" id="globalLogoutButton" type="button">{{ _('Afmelden') }}</button>
+</div>
+<div class="global-navigation">
+  <nav class="topnav" aria-label="{{ _('Hoofdnavigatie') }}">
+    {{ nav_link('/', _('Enkele export'), request.path == '/') }}
+    {% if nav_batch %}{{ nav_link('/batch/projects', _('Batchprojecten'), request.path in ['/batch', '/batch/projects']) }}{% endif %}
+    {{ nav_link('/help', _('Help'), request.path.startswith('/help')) }}
+    {% if nav_admin %}
+      {{ nav_link('/settings', _('Gebruikers & groepen'), request.path == '/settings') }}
+      <details class="nav-dropdown{% if request.path in application_paths %} active{% endif %}">
+        <summary class="button light">{{ _('Applicatie-instellingen') }}</summary>
+        <div class="nav-dropdown-menu">
+          {{ nav_link('/settings/ldap', _('Toegang & koppelingen'), request.path == '/settings/ldap') }}
+          {{ nav_link('/settings/dicom', _('DICOM-koppeling'), request.path == '/settings/dicom') }}
+          {{ nav_link('/settings/batch', _('Batchinstellingen'), request.path == '/settings/batch') }}
+          {{ nav_link('/settings/resources', _('Bewaring & belasting'), request.path == '/settings/resources') }}
+          {{ nav_link('/settings/viewer', _('Viewer'), request.path == '/settings/viewer') }}
+          {{ nav_link('/settings/branding', _('Webinstellingen'), request.path == '/settings/branding') }}
+        </div>
+      </details>
+      {{ nav_link('/settings/export-profiles', _('Exportprofielen'), profile_active) }}
+      {{ nav_link('/audit', _('Audit'), request.path == '/audit') }}
+      {{ nav_link('/manage/exports', _('Alle exports'), request.path == '/manage/exports') }}
+    {% endif %}
+  </nav>
+</div>
+<script src="/static/navigation.js" defer></script>
+<script src="/static/branding.js" defer></script>

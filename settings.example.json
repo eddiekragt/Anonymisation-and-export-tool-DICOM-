@@ -1,0 +1,20 @@
+{
+  "web_port": 8095,
+  "inter_file_delay_ms": 5,
+  "capacity_poll_seconds": 1,
+  "batch_query_key": "StudyID",
+  "batch_output_path": "D:/DICOM-Anon-Exports",
+  "batch_enabled": true,
+  "batch_schedule": {
+    "monday": ["22:00-06:00"],
+    "tuesday": ["22:00-06:00"],
+    "wednesday": ["22:00-06:00"],
+    "thursday": ["22:00-06:00"],
+    "friday": ["22:00-06:00"],
+    "saturday": ["00:00-23:59"],
+    "sunday": ["00:00-23:59"]
+  },
+  "auth_saml_enabled": false,
+  "auth_saml_metadata_url": "https://keycloak.example.invalid/realms/dicom/protocol/saml/descriptor",
+  "auth_saml_entity_id": "https://anon-export.example.invalid/saml"
+}

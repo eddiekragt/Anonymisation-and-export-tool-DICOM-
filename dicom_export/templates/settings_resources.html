@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="{{ ui_lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf }}">
+  <title>{{ _('Bewaring & belasting') }} · DICOM Export</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/privacy.css">
+  <link rel="stylesheet" href="/static/resources-status.css">
+<script src="/i18n.js"></script><script src="/static/language.js" defer></script></head>
+<body>
+<header class="topbar">
+  <div>
+    <p class="eyebrow">{{ _('BEHEER') }}</p>
+    <h1>{{ _('Bewaring & belasting') }}</h1>
+    <p class="subtitle">{{ _('Systeembelasting en bewaarbeleid.') }}</p>
+  </div>
+  {% include '_navigation.html' %}
+</header>
+<main class="page">
+  <div id="message" class="message" hidden></div>
+  {% if admin %}
+  <section class="panel">
+    <h2>{{ _('Systeemstatus') }}</h2>
+    <p class="help">{{ _('Actuele belasting van de server. De waarden worden iedere vijf seconden vernieuwd.') }}</p>
+    <div id="healthCards" class="metric-grid" aria-live="polite">
+      <div class="metric"><span>CPU</span><strong>{{ _('Wordt geladen…') }}</strong></div>
+      <div class="metric"><span>{{ _('Vrij geheugen') }}</span><strong>{{ _('Wordt geladen…') }}</strong></div>
+      <div class="metric"><span>{{ _('Vrije schijf') }}</span><strong>{{ _('Wordt geladen…') }}</strong></div>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>{{ _('Belasting') }}</h2>
+    <p class="help">{{ _('Grenzen en wachttijden waarmee de verwerking de serverbelasting beperkt.') }}</p>
+    <div class="form-grid">
+      <label><span>{{ _('Minimaal vrij geheugen (GB)') }}</span><input data-setting="min_available_memory_gb" type="number" step="0.1" min="0.1"></label>
+      <label><span>{{ _('Wachten boven CPU (%)') }}</span><input data-setting="max_cpu_percent" type="number" min="20" max="90"></label>
+      <label><span>{{ _('Rust tussen DICOM-bestanden (ms)') }}</span><input data-setting="inter_file_delay_ms" type="number" min="0" max="2000"></label>
+      <label><span>{{ _('Belasting meten (seconden)') }}</span><input data-setting="capacity_poll_seconds" type="number" min="1" max="60"></label>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>{{ _('Bewaring') }}</h2>
+    <p class="help">{{ _('Termijnen voor tijdelijke bestanden, downloads, auditgegevens en logbestanden.') }}</p>
+    <div class="form-grid">
+      <label><span>{{ _('Minimaal vrij op schijf (GB)') }}</span><input data-setting="minimum_free_gb" type="number" step="0.1" min="0"></label>
+      <label><span>{{ _('Audit bewaren (dagen)') }}</span><input data-setting="audit_retention_days" type="number" min="1"></label>
+      <label><span>{{ _('Tijdelijke export (minuten)') }}</span><input data-setting="temp_retention_minutes" type="number" min="5" max="1440"></label>
+      <label><span>{{ _('Na download verwijderen (minuten)') }}</span><input data-setting="post_download_retention_minutes" type="number" min="1" max="1440"></label>
+      <label><span>{{ _('Logs bewaren (MB)') }}</span><input data-setting="log_retention_mb" type="number" min="1"></label>
+      <label><span>{{ _('Logs bewaren (dagen)') }}</span><input data-setting="log_retention_days" type="number" min="1"></label>
+    </div>
+  </section>
+  <div class="sticky-actions">
+    <button id="saveSection" data-restart="true" class="primary large">{{ _('Opslaan en service herstarten') }}</button>
+  </div>
+  {% else %}
+  <section class="panel narrow"><h2>{{ _('Geen beheerrechten') }}</h2></section>
+  {% endif %}
+</main>
+<script src="/static/settings-common.js"></script>
+<script src="/static/settings-section.js"></script>
+<script src="/static/settings-resources.js"></script>
+</body>
+</html>
