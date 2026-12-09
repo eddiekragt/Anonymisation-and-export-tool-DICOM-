@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.1 - 2026-12-09
+
+- In a batch project that completed with errors, the study number of each failed row can be corrected (*Correct number* button), for example after a typo. *Retry failed studies* then runs that row again with the new number, in the same project and with the same new PatientID and folder name.
+- Only the owner or an administrator can correct a number, and not while the project is running or after the errors were accepted. Every correction is recorded in the audit log with the old and the new number.
+
 ## 2.0.0 - 2026-12-02
 
 - Bilingual user interface (Dutch/English). Every user can switch language with the language selector in the top bar; the choice is remembered per browser.

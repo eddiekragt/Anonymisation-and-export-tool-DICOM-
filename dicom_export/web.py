@@ -32,6 +32,7 @@ from .resources import snapshot as resource_snapshot
 
 
 TERMINAL={"ready","downloaded","delivered","failed","cancelled","expired"};login_attempts={}
+BATCH_ERROR_STATUSES={"error","no_images","filtered_out"}
 log=logging.getLogger(__name__)
 
 
@@ -241,8 +242,29 @@ def register_routes(app):
         projects=store.list_batch_projects()
         for project in projects:
             project["can_manage"]=bool(session.get("is_admin")) or project["owner"].casefold()==identity().casefold()
-            for item in project["items"]:item.pop("payload",None)
+            for item in project["items"]:
+                payload=item.pop("payload",None) or {}
+                if project["can_manage"] and item["status"] in BATCH_ERROR_STATUSES and not payload.get("selection"):
+                    item["query_value"]=str(payload.get("query_value") or payload.get("exam_id",""))
         return jsonify(projects=projects)
+
+    @app.post("/api/batch/projects/<project_id>/items/<int:position>/query")
+    def correct_batch_item_query(project_id,position):
+        if not batch_allowed():abort(403)
+        project=store.get_batch_project(project_id)
+        if not project:abort(404)
+        if not session.get("is_admin") and project["owner"].casefold()!=identity().casefold():abort(403)
+        if project["status"]!="failed":return jsonify(error=_("Het onderzoeksnummer is alleen aan te passen bij een project dat is afgerond met fouten (niet tijdens de verwerking en niet na het accepteren van fouten).")),409
+        item=next((entry for entry in project["items"] if int(entry["position"])==position),None)
+        if not item:abort(404)
+        if item["status"] not in BATCH_ERROR_STATUSES:return jsonify(error=_("Alleen regels met een fout kunnen worden gecorrigeerd.")),409
+        if (item.get("payload") or {}).get("selection"):return jsonify(error=_("Deze regel is handmatig geselecteerd en heeft geen onderzoeksnummer.")),400
+        value=str((request.get_json(silent=True) or {}).get("query_value","")).strip()
+        if not value:return jsonify(error=_("Vul een onderzoeksnummer in.")),400
+        if len(value)>16:return jsonify(error=_("Het onderzoeksnummer mag maximaal 16 tekens lang zijn.")),400
+        old=store.update_batch_item_query(project_id,position,value)
+        store.audit("BATCH_PROJECT",identity(),client_ip(),"BATCH_ITEM_QUERY_CORRECTED",[value],{"project_id":project_id,"position":position,"old":old,"new":value})
+        return jsonify(ok=True)
 
     @app.post("/api/batch/projects/<project_id>/retry")
     def retry_batch_project(project_id):

@@ -205,6 +205,16 @@ class ExportStore:
         with self.connect() as con:
             con.execute("UPDATE batch_project_items SET status=?,message=?,object_count=?,output_path=?,detail_json=? WHERE project_id=? AND position=?",(status,message,int(object_count),str(output_path),json.dumps(detail or {},ensure_ascii=False),project_id,int(position)))
 
+    def update_batch_item_query(self, project_id, position, query_value):
+        with self.connect() as con:
+            row=con.execute("SELECT payload_json FROM batch_project_items WHERE project_id=? AND position=?",(project_id,int(position))).fetchone()
+            if not row:return None
+            payload=json.loads(row["payload_json"]);old=str(payload.get("query_value") or payload.get("exam_id",""))
+            payload.pop("exam_id",None);payload["query_value"]=query_value
+            con.execute("UPDATE batch_project_items SET payload_json=?,status='error',message=?,object_count=0,output_path='',detail_json='{}' WHERE project_id=? AND position=?",(json.dumps(payload),_("Onderzoeksnummer gecorrigeerd (was {old}), nog niet opnieuw uitgevoerd.",old=old),project_id,int(position)))
+            con.execute("UPDATE batch_projects SET updated_utc=? WHERE id=?",(utc_now(),project_id))
+        return old
+
     def list_batch_projects(self):
         with self.connect() as con:
             projects=con.execute("SELECT * FROM batch_projects ORDER BY created_utc DESC").fetchall()

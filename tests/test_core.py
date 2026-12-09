@@ -599,6 +599,45 @@ class CoreTests(unittest.TestCase):
             download=client.get(f"/api/jobs/{job_id}/download",buffered=True)
             self.assertEqual(download.status_code,200);self.assertIn("STUDIE-1234_STUDIE_ONDERZOEK.zip",download.headers["Content-Disposition"]);download.close()
 
+    def test_correct_batch_item_query_then_retry_uses_new_value(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data=Path(directory);app=create_app({"TESTING":True,"DATA_DIR":data,"SECRET_KEY":"test"});client=app.test_client();token=login_as(app,client,admin=True)
+            store=app.extensions["dicom_store"];headers={"X-CSRF-Token":token}
+            rows=[{"query_key":"StudyID","query_value":v,"new_patient_id":f"P{i}","new_patient_name":f"P{i}","mapping":{}} for i,v in enumerate(("ST-1","ST-2X"),1)]
+            store.create_batch_project("proj-1","PROJ","tester","StudyID",rows,"",{},True)
+            store.update_batch_project("proj-1","failed",data/"exports"/"PROJ")
+            store.update_batch_item("proj-1",1,"success","Succes",3);store.update_batch_item("proj-1",2,"error","Zoekwaarde ST-2X: geen onderzoeken gevonden.")
+            url="/api/batch/projects/proj-1/items/{}/query"
+            listed=client.get("/api/batch/projects").json["projects"][0]["items"]
+            self.assertNotIn("query_value",listed[0]);self.assertEqual(listed[1]["query_value"],"ST-2X");self.assertNotIn("payload",listed[1])
+            self.assertEqual(client.post(url.format(1),headers=headers,json={"query_value":"ST-9"}).status_code,409)
+            self.assertEqual(client.post(url.format(2),headers=headers,json={"query_value":"  "}).status_code,400)
+            self.assertEqual(client.post(url.format(2),headers=headers,json={"query_value":"X"*17}).status_code,400)
+            response=client.post(url.format(2),headers=headers,json={"query_value":" ST-2 "})
+            self.assertEqual(response.status_code,200,response.get_data(as_text=True))
+            item=store.get_batch_project("proj-1")["items"][1]
+            self.assertEqual(item["payload"]["query_value"],"ST-2");self.assertEqual(item["status"],"error");self.assertIn("ST-2X",item["message"])
+            self.assertTrue(any(entry["event_type"]=="BATCH_ITEM_QUERY_CORRECTED" for entry in store.list_audit()))
+            retry=client.post("/api/batch/projects/proj-1/retry",headers=headers,json={"only_errors":True})
+            self.assertEqual(retry.status_code,201,retry.get_data(as_text=True))
+            rows_sent=store.get_job(retry.json["id"])["options"]["rows"]
+            self.assertEqual([row["query_value"] for row in rows_sent],["ST-1","ST-2"])
+            self.assertEqual(client.post(url.format(2),headers=headers,json={"query_value":"ST-3"}).status_code,409)
+
+    def test_correct_batch_item_query_refused_after_accept_and_for_other_user(self):
+        with tempfile.TemporaryDirectory() as directory:
+            data=Path(directory);app=create_app({"TESTING":True,"DATA_DIR":data,"SECRET_KEY":"test"});client=app.test_client();token=login_as(app,client,admin=True)
+            store=app.extensions["dicom_store"];headers={"X-CSRF-Token":token}
+            row={"query_key":"StudyID","query_value":"ST-1X","new_patient_id":"P1","new_patient_name":"P1","mapping":{}}
+            store.create_batch_project("proj-1","PROJ","someone-else","StudyID",[row],"",{},False)
+            store.update_batch_project("proj-1","delivered",data/"exports"/"PROJ");store.update_batch_item("proj-1",1,"error","Geen onderzoeken gevonden.")
+            self.assertEqual(client.post("/api/batch/projects/proj-1/items/1/query",headers=headers,json={"query_value":"ST-1"}).status_code,409)
+            store.update_batch_project("proj-1","failed")
+            other=app.test_client();other_token=login_as(app,other,"tester2")
+            response=other.post("/api/batch/projects/proj-1/items/1/query",headers={"X-CSRF-Token":other_token},json={"query_value":"ST-1"})
+            self.assertEqual(response.status_code,403)
+            self.assertEqual(store.get_batch_project("proj-1")["items"][0]["payload"]["query_value"],"ST-1X")
+
     def test_job_dismissal_is_per_user_and_audit_filters(self):
         with tempfile.TemporaryDirectory() as directory:
             store=ExportStore(Path(directory)/"audit.sqlite3")
