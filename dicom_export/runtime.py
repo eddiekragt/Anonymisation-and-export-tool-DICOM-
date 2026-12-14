@@ -9,6 +9,7 @@ from waitress import serve
 
 from .dicom import StorageReceiver
 from .jobs import ExportWorker
+from .planner import PlannerWorker
 from .resources import lower_process_priority
 from .i18n import _
 
@@ -64,6 +65,8 @@ def run_services(app):
     log.info("dicom_receiver_started port=%s",settings.get("storage_port"))
     worker=ExportWorker(app.extensions["dicom_store"],receiver,app.config["DATA_DIR"],app.extensions["dicom_settings"]);worker.start()
     log.info("export_worker_started")
+    planner=PlannerWorker(app.extensions["dicom_store"],app.extensions["dicom_settings"]);planner.start()
+    log.info("planner_worker_started")
     app.extensions["dicom_receiver"]=receiver;app.extensions["dicom_worker"]=worker
     try:
         if settings.get("https_enabled"):
@@ -75,5 +78,5 @@ def run_services(app):
         else:serve(app,host="0.0.0.0",port=web_port,threads=4,url_scheme="http")
     finally:
         log.info("service_stop_requested")
-        worker.stop();receiver.stop()
+        planner.stop();worker.stop();receiver.stop()
         log.info("services_stopped")

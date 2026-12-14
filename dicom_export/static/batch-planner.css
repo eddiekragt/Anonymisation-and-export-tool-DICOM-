@@ -1,0 +1,47 @@
+.planner-name{display:block;max-width:520px;margin-bottom:12px}
+.planner-paste-preview{margin:10px 0}
+.planner-paste-preview select{min-width:180px}
+.planner-row-actions{display:flex;gap:6px;justify-content:flex-end}
+.planner-tabs{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 16px}
+.planner-tabs button.active{background:var(--dark);border-color:var(--dark);color:#fff}
+.saved-state{margin-left:auto;font-size:.8rem;color:#647887}
+.filter-groups{display:grid;gap:6px;margin:10px 0}
+.filter-group{border:1px solid var(--line);border-left:4px solid var(--blue);border-radius:9px;padding:10px 12px;background:#f8fbfc}
+.planner-group-head{display:flex;gap:10px;align-items:baseline;margin-bottom:8px}
+.planner-group-head .link-button{margin-left:auto}
+.filter-condition{display:grid;grid-template-columns:170px 160px 1fr auto;gap:8px;align-items:center}
+.filter-or{font-size:.72rem;font-weight:800;color:#647887;margin:3px 0 3px 4px;letter-spacing:.1em}
+.filter-and{font-weight:800;color:var(--blue);text-align:center;letter-spacing:.14em;font-size:.8rem}
+.link-button{border:0;background:none;color:var(--blue);padding:4px 2px;font-weight:700;text-decoration:underline}
+.link-button:hover{background:none;color:var(--dark)}
+.remove-condition{padding:6px 10px}
+.planner-view-options{margin-top:14px}
+.planner-counters{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:.88rem;margin-bottom:10px}
+.planner-counters .selected-count{color:var(--green)}
+.planner-pagebar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:10px 0}
+.pager{display:flex;align-items:center;gap:10px;font-size:.88rem}
+.pager button[disabled]{opacity:.45;cursor:default}
+#markReviewed.done{background:#e3f4ec;border-color:var(--green);color:var(--green)}
+.planner-patients{display:grid;gap:10px}
+.planner-patient{border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.planner-patient.reviewed{border-left:4px solid var(--green)}
+.planner-patient-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 13px;background:#f4f8fa}
+.planner-patient-head .toolbar button{padding:5px 10px}
+.planner-patient .pseudo{color:var(--green);font-weight:700}
+.planner-studies td,.planner-studies th{padding:6px 8px}
+.planner-studies input{width:auto}
+.planner-studies tr.nomatch td{color:#9aa9b3}
+.planner-studies tr.selected td{background:#edf7fb}
+.badge{display:inline-block;font-size:.72rem;font-weight:750;border-radius:20px;padding:2px 8px;background:#e6edf1;color:#425d70}
+.badge.error{background:#fdeaea;color:#8d1e1e}
+.badge.wait{background:#fff5d6;color:#7a5a00}
+.badge.done{background:#e3f4ec;color:#105d45}
+.planner-paste-box{margin:10px 0 16px}
+.planner-paste-box{border:1px solid var(--line,#d8e2ea);border-radius:10px;padding:14px 16px;background:#f7fafc}.planner-paste-box h3{margin:0 0 4px;font-size:1rem}
+.pseudo-table input{min-width:180px}
+.pseudo-table tr.missing td:first-child{border-left:4px solid var(--red)}
+#pseudoProblems ul{margin:6px 0 0;padding-left:20px;font-weight:400}
+@media(max-width:800px){.filter-condition{grid-template-columns:1fr}}
+.planner-page [hidden]{display:none!important}
+
+.export-dialog{max-width:560px;width:calc(100% - 40px)}.export-dialog h2{font-size:1.12rem}.export-columns{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;margin:12px 0}.export-columns label{display:flex;align-items:center;gap:8px;margin:0;font-size:.9rem}.export-columns input{width:auto}.export-warning{border-left:4px solid #c88a00;background:#fff8cf;padding:10px 12px;border-radius:7px;font-size:.85rem}.export-actions{justify-content:flex-end;margin-top:12px}

@@ -52,6 +52,25 @@ class TranslationTests(unittest.TestCase):
                 if found: leftovers[page] = found
             self.assertEqual(leftovers, {})
 
+    def test_batch_planner_renders_in_english(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app = create_app({"TESTING": True, "DATA_DIR": Path(directory), "SECRET_KEY": "test"}); client = app.test_client()
+            token = login_as(app, client, "admin", admin=True); client.set_cookie("lang", "en"); headers = {"X-CSRF-Token": token}
+            plan_id = client.post("/api/planner/plans", json={"name": "P1", "rows": [{"patient_id": "A"}]}, headers=headers).json["id"]
+            store = app.extensions["dicom_store"]
+            store.save_planner_result(plan_id, 1, "done", "", [{"StudyInstanceUID": "1.2", "StudyID": "S1", "AccessionNumber": "", "StudyDate": "20250101",
+                                                                 "StudyDescription": "CT", "ModalitiesInStudy": "CT", "NumberOfStudyRelatedSeries": "1", "NumberOfStudyRelatedInstances": "1"}])
+            for page in ("/batch/planner", f"/batch/planner/{plan_id}"):
+                html = client.get(page).get_data(as_text=True)
+                self.assertIn('lang="en"', html, page)
+                self.assertEqual(sorted({m.group(0) for m in DUTCH.finditer(visible_text(html))}), [], page)
+            self.assertIn("Patient ID", client.get(f"/batch/planner/{plan_id}").get_data(as_text=True))
+            self.assertEqual(client.put(f"/api/planner/plans/{plan_id}/pseudonyms", json={"entries": [{"patient_id": "X", "desired_patient_id": "1"}]}, headers=headers).json["error"],
+                             "Patient ID X is not in this plan.")
+            client.post(f"/api/planner/plans/{plan_id}/selection", json={"uids": ["1.2"], "selected": True}, headers=headers)
+            response = client.get(f"/api/planner/plans/{plan_id}/export.xlsx?columns=patient_id,study_date")
+            self.assertEqual(response.status_code, 200); self.assertIn("-selection-", response.headers["Content-Disposition"])
+
     def test_login_page_follows_language_cookie(self):
         with tempfile.TemporaryDirectory() as directory:
             app = create_app({"TESTING": True, "DATA_DIR": Path(directory), "SECRET_KEY": "test"}); client = app.test_client()

@@ -15,7 +15,7 @@
 <div class="global-navigation">
   <nav class="topnav" aria-label="{{ _('Hoofdnavigatie') }}">
     {{ nav_link('/', _('Enkele export'), request.path == '/') }}
-    {% if nav_batch %}{{ nav_link('/batch/projects', _('Batchprojecten'), request.path in ['/batch', '/batch/projects']) }}{% endif %}
+    {% if nav_batch %}{{ nav_link('/batch/planner', _('Batch planner'), request.path.startswith('/batch/planner')) }}{{ nav_link('/batch/projects', _('Batchprojecten'), request.path in ['/batch', '/batch/projects']) }}{% endif %}
     {{ nav_link('/help', _('Help'), request.path.startswith('/help')) }}
     {% if nav_admin %}
       {{ nav_link('/settings', _('Gebruikers & groepen'), request.path == '/settings') }}

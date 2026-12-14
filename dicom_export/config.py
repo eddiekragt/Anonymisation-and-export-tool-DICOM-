@@ -151,6 +151,7 @@ class SettingsManager:
             "viewer_file": "Weasis-4.7.2-portable-x86-64.zip",
             "export_profiles": [{"id":"standaardprofiel","name":"Standaardprofiel","version":1,"is_single_export_default":True,"profile":parse_profile(profile_text),"filters":parse_filters(filters_text)}],
             "default_export_profile_id":"standaardprofiel", "raw_export_allowed_groups":[],
+            "planner_shared_groups":[], "planner_query_delay_seconds":0.5,
             "profile": parse_profile(profile_text), "filters": parse_filters(filters_text),
             "secret_key": secrets.token_hex(32),
         }
@@ -268,6 +269,11 @@ class SettingsManager:
         raw_groups=payload.get("raw_export_allowed_groups",current.get("raw_export_allowed_groups",[]))
         if not isinstance(raw_groups,list):raise ValueError(_("De AD-groepen voor onbewerkte export zijn ongeldig."))
         current["raw_export_allowed_groups"]=sorted({str(item).strip() for item in raw_groups if str(item).strip()},key=str.casefold)
+        planner_groups=payload.get("planner_shared_groups",current.get("planner_shared_groups",[]))
+        if not isinstance(planner_groups,list):raise ValueError(_("De AD-groepen voor gedeelde planningen zijn ongeldig."))
+        current["planner_shared_groups"]=sorted({str(item).strip() for item in planner_groups if str(item).strip()},key=str.casefold)
+        current["planner_query_delay_seconds"]=float(payload.get("planner_query_delay_seconds",current.get("planner_query_delay_seconds",0.5)))
+        if not 0<=current["planner_query_delay_seconds"]<=30:raise ValueError(_("De pauze tussen planner-zoekopdrachten moet tussen 0 en 30 seconden liggen."))
         current["auth_saml_enabled"]=bool(payload.get("auth_saml_enabled",current["auth_saml_enabled"]))
         current["auth_saml_metadata_url"]=str(payload.get("auth_saml_metadata_url",current["auth_saml_metadata_url"])).strip()
         current["auth_saml_entity_id"]=str(payload.get("auth_saml_entity_id",current["auth_saml_entity_id"])).strip()

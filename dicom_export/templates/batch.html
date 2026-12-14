@@ -21,7 +21,7 @@
       <p id="modeExplanation">{{ _('Kies hoe de onderzoeken voor dit batchproject worden gevonden.') }}</p>
       <div class="form-grid two">
         <label><span>{{ _('Projectnaam') }}</span><input id="projectName" required maxlength="100" autocomplete="off" placeholder="{{ _('Bijvoorbeeld: Onderzoeksproject 2026') }}"></label>
-        <label><span>{{ _('Onderzoeken zoeken met') }}</span><select id="queryMode" data-direct-key="{{ direct_query_key }}"><option value="{{ direct_query_key }}">{{ _('Onderzoeksnummer') if direct_query_key == 'StudyID' else _('Accessionnummer') }}</option><option value="PatientID">{{ _('Patiëntnummer') }}</option></select></label>
+        <label><span>{{ _('Onderzoeken zoeken met') }}</span><select id="queryMode" data-direct-key="{{ direct_query_key }}" data-planner-id="{{ planner_id or '' }}">{% if planner_id %}<option value="StudyInstanceUID">{{ _('Uit Batch planner') }}</option>{% endif %}<option value="{{ direct_query_key }}">{{ _('Onderzoeksnummer') if direct_query_key == 'StudyID' else _('Accessionnummer') }}</option><option value="PatientID">{{ _('Patiëntnummer') }}</option></select></label>
         <label><span>{{ _('Exportprofiel') }}</span><select id="exportProfile" required><option value="">{{ _('Profielen laden…') }}</option></select></label>
       </div>
       <div id="rawExportWarning" class="message error" hidden><strong>{{ _('Let op: onbewerkte export') }}</strong><p>{{ _('De beelden worden zonder filtering en zonder anonimisering opgeslagen. Patiëntgegevens blijven volledig aanwezig.') }}</p><label class="confirm"><input id="confirmRawExport" type="checkbox"> {{ _('Ik begrijp dat deze export herkenbare patiëntgegevens bevat.') }}</label></div>

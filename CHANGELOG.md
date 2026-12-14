@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.1.0 - 2026-12-14
+
+- New: **Batch planner** (menu *Batch planner*). Paste a column of patient IDs; the application retrieves all studies per patient in the background with C-FIND (metadata only: date, modality, description, study and accession number, number of series/images; no images and no patient names).
+- Filtering with an AND/OR filter tree (groups combined with AND, conditions within a group with OR; commas also count as OR) on modality, description, study and accession number with *equals*, *contains*, *does not contain* and *starts with*, plus a date range. Sorting by date and a choice of 10 to 250 patients per page.
+- Selecting works per page only (per study, per patient or all matches on the page). Each page is marked as *reviewed*, so it is visible which pages still need to be looked at.
+- Everything is saved immediately, so a plan can be worked through over several days. Patient IDs can be added later and failed queries retried.
+- *Pseudonymisation* step: per patient a required, unique desired patient ID and an optional name, filled in per cell or with *Import from Excel* (same column choice as for the patient IDs, matched on the current patient ID). All studies of a patient get the same ID; it is fixed after transfer.
+- *To batch* opens the batch page with the selected studies (searched by StudyInstanceUID). Transferred studies are labelled *In batch* and no longer count in a next transfer. The existing batch modes are unchanged.
+- *Download Excel* in the planner: an .xlsx file with one row per selected (or already transferred) study. The columns are selectable (patient ID, desired patient ID and name, study date, modality, description, study and accession number, StudyInstanceUID, counts, batch project). Patient IDs stay text (leading zeros are kept). The file is identifiable; every download is audited as `PLANNER_EXPORTED` (without patient IDs).
+- New *Planner sharing* right (per user and per AD group): view and work on colleagues' plans. Without this right a user only sees their own plans; only the owner or an administrator can delete a plan.
+- Plans without changes are deleted automatically after the configured retention period for batch data. Audit events: `PLANNER_CREATED`, `PLANNER_PATIENTS_ADDED`, `PLANNER_PSEUDONYMS_SAVED`, `PLANNER_HANDOFF`, `PLANNER_EXPORTED`, `PLANNER_DELETED`, `PLANNER_EXPIRED` (without patient IDs).
+
 ## 2.0.1 - 2026-12-09
 
 - In a batch project that completed with errors, the study number of each failed row can be corrected (*Correct number* button), for example after a typo. *Retry failed studies* then runs that row again with the new number, in the same project and with the same new PatientID and folder name.

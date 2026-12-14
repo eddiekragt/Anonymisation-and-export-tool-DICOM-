@@ -55,6 +55,8 @@ class ExportWorker:
                 current=self.settings_manager.snapshot(public=True)
                 for expired in self.store.cleanup_batch_metadata(current.get("batch_retention_days",30)):
                     self.store.audit(expired.get("last_job_id") or "BATCH_PROJECT","SYSTEM","","BATCH_METADATA_EXPIRED",[],{"project_id":expired["id"]})
+                for plan_id in self.store.cleanup_planners(current.get("batch_retention_days",30)):
+                    self.store.audit("BATCH_PLANNER","SYSTEM","","PLANNER_EXPIRED",[],{"plan_id":plan_id})
                 if time.monotonic()-last_log_check >= 60:
                     self._monitor_logs(current); last_log_check=time.monotonic()
             batch_runnable=bool(current.get("batch_enabled",True)) and schedule_allows(current.get("batch_schedule",{})) if current else True

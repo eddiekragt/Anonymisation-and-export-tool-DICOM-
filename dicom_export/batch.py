@@ -34,9 +34,12 @@ def parse_rows(rows, project_name="PROJECT", configured_query_key="StudyID"):
     for index, row in enumerate(rows, 1):
         if not isinstance(row, dict): raise ValueError(_("Batchregel {index} is ongeldig.", index=index))
         query_key=str(row.get("query_key") or configured_query_key).strip()
-        if query_key not in {"StudyID","AccessionNumber"} or query_key != configured_query_key: raise ValueError(_("Batchregel {index}: de zoeksleutel komt niet overeen met de beheerinstelling.", index=index))
+        if query_key not in {"StudyID","AccessionNumber","StudyInstanceUID"} or query_key != configured_query_key: raise ValueError(_("Batchregel {index}: de zoeksleutel komt niet overeen met de beheerinstelling.", index=index))
         query_value=str(row.get("query_value") or row.get("exam_id", "")).strip()
-        if not query_value: raise ValueError(_("Batchregel {index}: het huidige onderzoeksnummer ontbreekt.", index=index) if query_key=="StudyID" else _("Batchregel {index}: het huidige accessionnummer ontbreekt.", index=index))
+        if not query_value:
+            if query_key=="StudyID": raise ValueError(_("Batchregel {index}: het huidige onderzoeksnummer ontbreekt.", index=index))
+            if query_key=="AccessionNumber": raise ValueError(_("Batchregel {index}: het huidige accessionnummer ontbreekt.", index=index))
+            raise ValueError(_("Batchregel {index}: de huidige StudyInstanceUID ontbreekt.", index=index))
         code=f"{project_code(project_name)}-{index:04d}"
         patient_id=str(row.get("new_patient_id", "")).strip() or code
         patient_name=str(row.get("new_patient_name", "")).strip() or code

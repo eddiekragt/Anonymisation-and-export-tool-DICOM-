@@ -71,6 +71,33 @@ class ExportStore:
               FOREIGN KEY(project_id) REFERENCES batch_projects(id) ON DELETE CASCADE,
               UNIQUE(project_id,position)
             );
+            CREATE TABLE IF NOT EXISTS planner_plans (
+              id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL,
+              created_utc TEXT NOT NULL, updated_utc TEXT NOT NULL, updated_by TEXT NOT NULL DEFAULT '',
+              filter_json TEXT NOT NULL DEFAULT '{}', view_json TEXT NOT NULL DEFAULT '{}'
+            );
+            CREATE TABLE IF NOT EXISTS planner_patients (
+              plan_id TEXT NOT NULL, position INTEGER NOT NULL, patient_id TEXT NOT NULL,
+              status TEXT NOT NULL DEFAULT 'pending', message TEXT NOT NULL DEFAULT '',
+              study_count INTEGER NOT NULL DEFAULT 0,
+              desired_patient_id TEXT NOT NULL DEFAULT '', desired_patient_name TEXT NOT NULL DEFAULT '',
+              reviewed INTEGER NOT NULL DEFAULT 0, queried_utc TEXT NOT NULL DEFAULT '',
+              PRIMARY KEY(plan_id,position),
+              FOREIGN KEY(plan_id) REFERENCES planner_plans(id) ON DELETE CASCADE
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_planner_patient_unique ON planner_patients(plan_id,patient_id COLLATE NOCASE);
+            CREATE INDEX IF NOT EXISTS idx_planner_patient_status ON planner_patients(status);
+            CREATE TABLE IF NOT EXISTS planner_studies (
+              plan_id TEXT NOT NULL, patient_position INTEGER NOT NULL, study_uid TEXT NOT NULL,
+              study_id TEXT NOT NULL DEFAULT '', accession TEXT NOT NULL DEFAULT '',
+              study_date TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',
+              modalities TEXT NOT NULL DEFAULT '', series_count TEXT NOT NULL DEFAULT '',
+              instance_count TEXT NOT NULL DEFAULT '', selected INTEGER NOT NULL DEFAULT 0,
+              handoff_project_id TEXT NOT NULL DEFAULT '', handoff_project_name TEXT NOT NULL DEFAULT '',
+              PRIMARY KEY(plan_id,study_uid),
+              FOREIGN KEY(plan_id) REFERENCES planner_plans(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_planner_studies_patient ON planner_studies(plan_id,patient_position);
             """)
             columns={row[1] for row in con.execute("PRAGMA table_info(export_jobs)")}
             if "dismissed" not in columns:con.execute("ALTER TABLE export_jobs ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0")
@@ -84,6 +111,7 @@ class ExportStore:
             if "batch_export_access" not in user_columns:con.execute("ALTER TABLE users ADD COLUMN batch_export_access INTEGER NOT NULL DEFAULT 0")
             if "batch_export_denied" not in user_columns:con.execute("ALTER TABLE users ADD COLUMN batch_export_denied INTEGER NOT NULL DEFAULT 0")
             if "raw_export_access" not in user_columns:con.execute("ALTER TABLE users ADD COLUMN raw_export_access INTEGER NOT NULL DEFAULT 0")
+            if "planner_shared_access" not in user_columns:con.execute("ALTER TABLE users ADD COLUMN planner_shared_access INTEGER NOT NULL DEFAULT 0")
             project_columns={row[1] for row in con.execute("PRAGMA table_info(batch_projects)")}
             if "export_profile_id" not in project_columns:con.execute("ALTER TABLE batch_projects ADD COLUMN export_profile_id TEXT NOT NULL DEFAULT ''")
             if "export_profile_name" not in project_columns:con.execute("ALTER TABLE batch_projects ADD COLUMN export_profile_name TEXT NOT NULL DEFAULT ''")
@@ -120,7 +148,7 @@ class ExportStore:
             con.execute("INSERT INTO users(username,password_hash,display_name,is_admin,must_change_password,enabled,created_utc,auth_source,groups_json,single_export_access,batch_export_access,batch_export_denied) VALUES(?,?,?,?,0,1,?,'local','[]',1,?,0)",
                         (username,password_hash(password),display_name,int(bool(is_admin)),utc_now(),int(bool(is_admin))))
 
-    def update_local_user(self, username, display_name, is_admin, enabled, password=None, single_export_access=True, batch_export_access=False, batch_export_denied=False, raw_export_access=False):
+    def update_local_user(self, username, display_name, is_admin, enabled, password=None, single_export_access=True, batch_export_access=False, batch_export_denied=False, raw_export_access=False, planner_shared_access=False):
         with self.connect() as con:
             row=con.execute("SELECT username,auth_source,is_admin,enabled FROM users WHERE username=?",(username,)).fetchone()
             if not row or row["auth_source"]!="local":return False
@@ -129,7 +157,7 @@ class ExportStore:
                 raise ValueError(_("Het laatste actieve lokale beheeraccount kan niet worden uitgeschakeld of gedegradeerd."))
             values=[display_name,int(bool(is_admin)),int(bool(enabled))];sql="UPDATE users SET display_name=?,is_admin=?,enabled=?"
             if password is not None:sql+=",password_hash=?,must_change_password=0";values.append(password_hash(password))
-            sql+=",single_export_access=?,batch_export_access=?,batch_export_denied=?,raw_export_access=? WHERE username=?";values.extend([int(bool(single_export_access)),int(bool(batch_export_access)),int(bool(batch_export_denied)),int(bool(raw_export_access)),username]);con.execute(sql,values)
+            sql+=",single_export_access=?,batch_export_access=?,batch_export_denied=?,raw_export_access=?,planner_shared_access=? WHERE username=?";values.extend([int(bool(single_export_access)),int(bool(batch_export_access)),int(bool(batch_export_denied)),int(bool(raw_export_access)),int(bool(planner_shared_access)),username]);con.execute(sql,values)
         return True
 
     def delete_local_user(self,username):
@@ -144,7 +172,7 @@ class ExportStore:
         return True
 
     def list_users(self):
-        with self.connect() as con: rows=con.execute("SELECT username,display_name,is_admin,must_change_password,enabled,created_utc,last_login_utc,auth_source,groups_json,single_export_access,batch_export_access,batch_export_denied,raw_export_access FROM users ORDER BY username").fetchall()
+        with self.connect() as con: rows=con.execute("SELECT username,display_name,is_admin,must_change_password,enabled,created_utc,last_login_utc,auth_source,groups_json,single_export_access,batch_export_access,batch_export_denied,raw_export_access,planner_shared_access FROM users ORDER BY username").fetchall()
         result=[]
         for row in rows:
             item=dict(row);item["groups"]=json.loads(item.pop("groups_json") or "[]");result.append(item)
@@ -169,11 +197,11 @@ class ExportStore:
 
     def get_user_access(self, username):
         with self.connect() as con:
-            row=con.execute("SELECT single_export_access,batch_export_access,batch_export_denied,raw_export_access FROM users WHERE username=? AND enabled=1",(username,)).fetchone()
-        return dict(row) if row else {"single_export_access":True,"batch_export_access":False,"batch_export_denied":False,"raw_export_access":False}
+            row=con.execute("SELECT single_export_access,batch_export_access,batch_export_denied,raw_export_access,planner_shared_access FROM users WHERE username=? AND enabled=1",(username,)).fetchone()
+        return dict(row) if row else {"single_export_access":True,"batch_export_access":False,"batch_export_denied":False,"raw_export_access":False,"planner_shared_access":False}
 
-    def update_user_access(self,username,single_export_access=True,batch_export_access=False,batch_export_denied=False,raw_export_access=False):
-        with self.connect() as con:return bool(con.execute("UPDATE users SET single_export_access=?,batch_export_access=?,batch_export_denied=?,raw_export_access=? WHERE username=?",(int(bool(single_export_access)),int(bool(batch_export_access)),int(bool(batch_export_denied)),int(bool(raw_export_access)),username)).rowcount)
+    def update_user_access(self,username,single_export_access=True,batch_export_access=False,batch_export_denied=False,raw_export_access=False,planner_shared_access=False):
+        with self.connect() as con:return bool(con.execute("UPDATE users SET single_export_access=?,batch_export_access=?,batch_export_denied=?,raw_export_access=?,planner_shared_access=? WHERE username=?",(int(bool(single_export_access)),int(bool(batch_export_access)),int(bool(batch_export_denied)),int(bool(raw_export_access)),int(bool(planner_shared_access)),username)).rowcount)
 
     def create_job(self, job):
         with self.connect() as con:
@@ -352,3 +380,132 @@ class ExportStore:
                 con.execute("""UPDATE export_jobs SET dismissed=1,selection_json='[]',options_json='{}',settings_json='{}',result_path=''
                     WHERE id=? OR (job_type='batch' AND json_extract(options_json,'$.project_id')=?)""",(row["last_job_id"],row["id"]))
             return [dict(row) for row in rows]
+
+    # --- Batch planner -------------------------------------------------
+    PLANNER_STUDY_COLUMNS=("study_uid","study_id","accession","study_date","description","modalities","series_count","instance_count")
+
+    def _touch_planner(self,con,plan_id,user):
+        con.execute("UPDATE planner_plans SET updated_utc=?,updated_by=? WHERE id=?",(utc_now(),user or "",plan_id))
+
+    def create_planner(self,plan_id,name,owner,patients):
+        now=utc_now()
+        with self.connect() as con:
+            con.execute("INSERT INTO planner_plans(id,name,owner,created_utc,updated_utc,updated_by) VALUES(?,?,?,?,?,?)",(plan_id,name,owner,now,now,owner))
+            con.executemany("INSERT INTO planner_patients(plan_id,position,patient_id,desired_patient_id,desired_patient_name) VALUES(?,?,?,?,?)",
+                [(plan_id,index,p["patient_id"],p.get("desired_patient_id",""),p.get("desired_patient_name","")) for index,p in enumerate(patients,1)])
+
+    def add_planner_patients(self,plan_id,patients,user):
+        """Append new patient numbers; existing ones only get empty desired values filled in."""
+        added=0;updated=0
+        with self.connect() as con:
+            existing={row["patient_id"].casefold():dict(row) for row in con.execute("SELECT position,patient_id,desired_patient_id,desired_patient_name FROM planner_patients WHERE plan_id=?",(plan_id,))}
+            position=max((row["position"] for row in existing.values()),default=0)
+            for patient in patients:
+                current=existing.get(patient["patient_id"].casefold())
+                if current:
+                    values={field:patient.get(field,"") for field in ("desired_patient_id","desired_patient_name") if patient.get(field) and not current[field]}
+                    if values:
+                        con.execute(f"UPDATE planner_patients SET {','.join(k+'=?' for k in values)} WHERE plan_id=? AND position=?",(*values.values(),plan_id,current["position"]));updated+=1
+                    continue
+                position+=1;added+=1
+                con.execute("INSERT INTO planner_patients(plan_id,position,patient_id,desired_patient_id,desired_patient_name) VALUES(?,?,?,?,?)",(plan_id,position,patient["patient_id"],patient.get("desired_patient_id",""),patient.get("desired_patient_name","")))
+            self._touch_planner(con,plan_id,user)
+        return added,updated
+
+    def list_planners(self):
+        with self.connect() as con:
+            plans=[dict(row) for row in con.execute("SELECT id,name,owner,created_utc,updated_utc,updated_by FROM planner_plans ORDER BY updated_utc DESC")]
+            counts={}
+            for row in con.execute("SELECT plan_id,status,COUNT(*) AS n FROM planner_patients GROUP BY plan_id,status"):
+                counts.setdefault(row["plan_id"],{})[row["status"]]=row["n"]
+            studies={row["plan_id"]:dict(row) for row in con.execute("SELECT plan_id,COUNT(*) AS total,SUM(selected=1 AND handoff_project_id='') AS selected,SUM(handoff_project_id!='') AS handed FROM planner_studies GROUP BY plan_id")}
+        for plan in plans:
+            status=counts.get(plan["id"],{});plan["patient_counts"]=status;plan["patients"]=sum(status.values())
+            plan["querying"]=status.get("pending",0)+status.get("running",0)
+            info=studies.get(plan["id"],{});plan["studies"]=info.get("total",0) or 0;plan["selected"]=info.get("selected",0) or 0;plan["handed_off"]=info.get("handed",0) or 0
+        return plans
+
+    def get_planner(self,plan_id):
+        with self.connect() as con:row=con.execute("SELECT * FROM planner_plans WHERE id=?",(plan_id,)).fetchone()
+        if not row:return None
+        plan=dict(row);plan["filter"]=json.loads(plan.pop("filter_json") or "{}");plan["view"]=json.loads(plan.pop("view_json") or "{}");return plan
+
+    def planner_patients(self,plan_id):
+        with self.connect() as con:
+            return [dict(row) for row in con.execute("SELECT position,patient_id,status,message,study_count,desired_patient_id,desired_patient_name,reviewed FROM planner_patients WHERE plan_id=? ORDER BY position",(plan_id,))]
+
+    def planner_studies(self,plan_id):
+        with self.connect() as con:
+            return [dict(row) for row in con.execute("SELECT patient_position,study_uid,study_id,accession,study_date,description,modalities,series_count,instance_count,selected,handoff_project_id,handoff_project_name FROM planner_studies WHERE plan_id=?",(plan_id,))]
+
+    def claim_planner_patient(self):
+        with self.connect() as con:
+            con.execute("BEGIN IMMEDIATE")
+            row=con.execute("SELECT p.plan_id,p.position,p.patient_id FROM planner_patients p JOIN planner_plans plan ON plan.id=p.plan_id WHERE p.status='pending' ORDER BY plan.created_utc,p.position LIMIT 1").fetchone()
+            if row:con.execute("UPDATE planner_patients SET status='running',message='' WHERE plan_id=? AND position=?",(row["plan_id"],row["position"]))
+        return (row["plan_id"],int(row["position"]),row["patient_id"]) if row else None
+
+    def save_planner_result(self,plan_id,position,status,message,studies):
+        """Store C-FIND results for one patient; keeps selection and hand-off state of known studies."""
+        with self.connect() as con:
+            if not con.execute("SELECT 1 FROM planner_patients WHERE plan_id=? AND position=?",(plan_id,position)).fetchone():return
+            kept={row["study_uid"]:row for row in con.execute("SELECT study_uid,selected,handoff_project_id,handoff_project_name FROM planner_studies WHERE plan_id=? AND patient_position=?",(plan_id,position))}
+            con.execute("DELETE FROM planner_studies WHERE plan_id=? AND patient_position=? AND handoff_project_id=''",(plan_id,position))
+            for study in studies:
+                uid=study.get("StudyInstanceUID","")
+                if not uid or (uid in kept and kept[uid]["handoff_project_id"]):continue
+                values=(uid,study.get("StudyID",""),study.get("AccessionNumber",""),study.get("StudyDate",""),study.get("StudyDescription",""),study.get("ModalitiesInStudy",""),study.get("NumberOfStudyRelatedSeries",""),study.get("NumberOfStudyRelatedInstances",""))
+                con.execute("INSERT OR IGNORE INTO planner_studies(plan_id,patient_position,study_uid,study_id,accession,study_date,description,modalities,series_count,instance_count,selected) VALUES(?,?,?,?,?,?,?,?,?,?,?)",(plan_id,position,*values,int(bool(kept.get(uid) and kept[uid]["selected"]))))
+            count=con.execute("SELECT COUNT(*) FROM planner_studies WHERE plan_id=? AND patient_position=?",(plan_id,position)).fetchone()[0]
+            con.execute("UPDATE planner_patients SET status=?,message=?,study_count=?,queried_utc=? WHERE plan_id=? AND position=?",(status,message,count,utc_now(),plan_id,position))
+
+    def retry_planner_patients(self,plan_id,user):
+        with self.connect() as con:
+            changed=con.execute("UPDATE planner_patients SET status='pending',message='' WHERE plan_id=? AND status IN ('error','empty')",(plan_id,)).rowcount
+            self._touch_planner(con,plan_id,user)
+        return changed
+
+    def reset_planner_orphans(self):
+        with self.connect() as con:return con.execute("UPDATE planner_patients SET status='pending' WHERE status='running'").rowcount
+
+    def set_planner_selection(self,plan_id,uids,selected,user):
+        with self.connect() as con:
+            changed=0
+            for uid in uids:
+                changed+=con.execute("UPDATE planner_studies SET selected=? WHERE plan_id=? AND study_uid=? AND handoff_project_id=''",(int(bool(selected)),plan_id,str(uid))).rowcount
+            self._touch_planner(con,plan_id,user)
+        return changed
+
+    def set_planner_reviewed(self,plan_id,positions,user,reviewed=True):
+        with self.connect() as con:
+            changed=sum(con.execute("UPDATE planner_patients SET reviewed=? WHERE plan_id=? AND position=?",(int(bool(reviewed)),plan_id,int(position))).rowcount for position in positions)
+            self._touch_planner(con,plan_id,user)
+        return changed
+
+    def save_planner_pseudonyms(self,plan_id,entries,user):
+        """entries: {position: (desired_patient_id, desired_patient_name)}"""
+        with self.connect() as con:
+            for position,(desired_id,desired_name) in entries.items():
+                con.execute("UPDATE planner_patients SET desired_patient_id=?,desired_patient_name=? WHERE plan_id=? AND position=?",(desired_id,desired_name,plan_id,int(position)))
+            self._touch_planner(con,plan_id,user)
+
+    def save_planner_view(self,plan_id,filter_tree,view,user):
+        with self.connect() as con:
+            con.execute("UPDATE planner_plans SET filter_json=?,view_json=? WHERE id=?",(json.dumps(filter_tree,ensure_ascii=False),json.dumps(view,ensure_ascii=False),plan_id))
+            self._touch_planner(con,plan_id,user)
+
+    def mark_planner_handoff(self,plan_id,uids,project_id,project_name,user):
+        with self.connect() as con:
+            for uid in uids:con.execute("UPDATE planner_studies SET handoff_project_id=?,handoff_project_name=? WHERE plan_id=? AND study_uid=?",(project_id,project_name,plan_id,str(uid)))
+            self._touch_planner(con,plan_id,user)
+
+    def delete_planner(self,plan_id):
+        with self.connect() as con:
+            con.execute("DELETE FROM planner_studies WHERE plan_id=?",(plan_id,));con.execute("DELETE FROM planner_patients WHERE plan_id=?",(plan_id,))
+            return con.execute("DELETE FROM planner_plans WHERE id=?",(plan_id,)).rowcount
+
+    def cleanup_planners(self,days):
+        cutoff=(datetime.now(timezone.utc)-timedelta(days=max(1,int(days)))).isoformat(timespec="seconds")
+        with self.connect() as con:ids=[row["id"] for row in con.execute("SELECT id FROM planner_plans WHERE updated_utc < ?",(cutoff,))]
+        for plan_id in ids:self.delete_planner(plan_id)
+        return ids

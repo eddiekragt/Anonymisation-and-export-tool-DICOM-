@@ -62,9 +62,27 @@ def find_studies(settings, patient_id):
     return results
 
 
+PLANNER_STUDY_KEYS=("StudyInstanceUID","StudyID","AccessionNumber","StudyDate","StudyDescription","ModalitiesInStudy","NumberOfStudyRelatedSeries","NumberOfStudyRelatedInstances")
+
+
+def find_patient_studies(settings, patient_id):
+    """Study-level metadata for the batch planner; deliberately without PatientName."""
+    query = Dataset(); query.QueryRetrieveLevel = "STUDY"; query.PatientID = str(patient_id)
+    for keyword in PLANNER_STUDY_KEYS: setattr(query, keyword, "")
+    assoc = _association(settings, [StudyRootQueryRetrieveInformationModelFind]); results=[]; final_status=None
+    try:
+        for status, identifier in assoc.send_c_find(query, StudyRootQueryRetrieveInformationModelFind):
+            if status and status.Status in (0xFF00,0xFF01) and identifier:
+                results.append({key:_text(getattr(identifier,key,"")) for key in PLANNER_STUDY_KEYS})
+            elif status: final_status=int(status.Status)
+    finally: assoc.release()
+    if final_status!=0x0000: raise RuntimeError(_("Study C-FIND is niet volledig afgerond.") if final_status is None else _("Study C-FIND eindigde met status {status}.", status=f"0x{final_status:04X}"))
+    return [item for item in results if item["StudyInstanceUID"]]
+
+
 def find_studies_by_key(settings, key, value):
     """Find studies by a configured unique study-level identifier."""
-    if key not in {"StudyID", "AccessionNumber"}: raise ValueError(_("Ongeldige batchquery."))
+    if key not in {"StudyID", "AccessionNumber", "StudyInstanceUID"}: raise ValueError(_("Ongeldige batchquery."))
     query = Dataset(); query.QueryRetrieveLevel = "STUDY"; setattr(query, key, str(value))
     for keyword in ("PatientName","PatientID","StudyInstanceUID","StudyID","AccessionNumber","StudyDate","StudyDescription","ModalitiesInStudy","NumberOfStudyRelatedSeries","NumberOfStudyRelatedInstances"):
         if not hasattr(query, keyword): setattr(query, keyword, "")

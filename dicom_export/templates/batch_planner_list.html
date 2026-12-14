@@ -1,0 +1,12 @@
+<!doctype html><html lang="{{ ui_lang }}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="{{ csrf }}"><title>{{ _('Batch planner') }} · DICOM Export</title><link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/static/privacy.css"><link rel="stylesheet" href="/static/batch-planner.css"><script src="/i18n.js"></script><script src="/static/language.js" defer></script></head><body>
+<header class="topbar"><div><p class="eyebrow">DICOM · BATCH</p><h1>{{ _('Batch planner') }}</h1><p class="subtitle">{{ _('Zoek onderzoeken bij een lijst patiënten, filter en selecteer, en zet ze klaar voor de batch.') }}</p></div>{% include '_navigation.html' %}</header>
+<main class="page"><div id="message" class="message" hidden></div>
+<section class="panel"><div class="panel-head"><div><p class="eyebrow">{{ _('PLANNINGEN') }}</p><h2>{{ _('Planningen') }}</h2><p class="help" id="plannerScope">{{ _('Uw eigen planningen.') }}</p></div><button id="refreshPlans" type="button">{{ _('Vernieuwen') }}</button></div><div id="plans" class="table-scroll"></div></section>
+<section class="panel"><p class="eyebrow">{{ _('NIEUW') }}</p><h2>{{ _('Nieuwe planning') }}</h2>
+<p class="help">{{ _('Plak één Excel-kolom met patiëntnummers. U kunt ook direct kolommen met gewenst patiëntnummer en gewenste patiëntnaam meeplakken; die zijn later in de stap Pseudonimisering ook nog in te vullen.') }}</p>
+<label class="planner-name"><span>{{ _('Naam van de planning (wordt de projectnaam van de batch)') }}</span><input id="planName" maxlength="100" autocomplete="off" placeholder="{{ _('Bijvoorbeeld: Mammapunctie 2026') }}"></label>
+<div id="pasteHost"></div>
+<div class="toolbar"><button id="createPlan" class="primary large" type="button">{{ _('Onderzoeken ophalen') }}</button></div>
+<p class="help">{{ _('Het ophalen loopt op de achtergrond: alleen gegevens van onderzoeken (geen beelden en geen patiëntnamen). U kunt de pagina sluiten en later verdergaan.') }}</p>
+</section></main>
+<script src="/static/planner-paste.js" defer></script><script src="/static/batch-planner-list.js" defer></script></body></html>

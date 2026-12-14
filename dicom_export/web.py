@@ -9,6 +9,7 @@ import shutil
 import socket
 import ssl
 import sqlite3
+import re
 import time
 import sys
 import threading
@@ -23,6 +24,8 @@ from pydicom.tag import Tag
 
 from .dicom import echo, find_series, find_studies, find_studies_by_key
 from .batch import parse_rows, write_project_overview
+from . import planner as planner_logic
+from . import xlsx as xlsx_writer
 from .package import export_file_name, sha256
 from .i18n import _, current_language, set_default_language
 from .store import utc_now
@@ -146,6 +149,22 @@ def register_routes(app):
         allowed_groups={str(x).casefold() for x in cfg.get("raw_export_allowed_groups",[])}
         return bool(access.get("raw_export_access")) or bool(allowed_groups & {str(x).casefold() for x in session.get("groups",[])})
 
+    def planner_shared_allowed():
+        if session.get("is_admin"):return True
+        cfg=settings.snapshot();access=store.get_user_access(identity() or "")
+        allowed_groups={str(x).casefold() for x in cfg.get("planner_shared_groups",[])}
+        return bool(access.get("planner_shared_access")) or bool(allowed_groups & {str(x).casefold() for x in session.get("groups",[])})
+
+    def planner_access(plan):
+        return bool(plan) and (plan["owner"].casefold()==(identity() or "").casefold() or planner_shared_allowed())
+
+    def accessible_planner(plan_id):
+        if not batch_allowed():abort(403)
+        plan=store.get_planner(plan_id)
+        if not plan:abort(404)
+        if not planner_access(plan):abort(403)
+        return plan
+
     @app.context_processor
     def navigation_context():
         return {"nav_user":identity(),"nav_admin":bool(session.get("is_admin")),"nav_batch":bool(identity()) and batch_allowed()}
@@ -182,7 +201,9 @@ def register_routes(app):
     @app.get("/batch")
     def batch_page():
         if not batch_allowed(): abort(403)
-        return render_template("batch.html",user=identity(),csrf=session["csrf"],admin=bool(session.get("is_admin")),direct_query_key=settings.snapshot().get("batch_query_key","StudyID"),raw_export_access=raw_export_allowed())
+        planner_id=str(request.args.get("planner","")).strip()
+        if planner_id:accessible_planner(planner_id)
+        return render_template("batch.html",user=identity(),csrf=session["csrf"],admin=bool(session.get("is_admin")),direct_query_key=settings.snapshot().get("batch_query_key","StudyID"),raw_export_access=raw_export_allowed(),planner_id=planner_id)
 
     @app.get("/api/export-profiles/options")
     def export_profile_options():
@@ -201,13 +222,15 @@ def register_routes(app):
         payload=request.get_json(silent=True) or {}
         project=str(payload.get("project_name","")).strip()
         direct_key=settings.snapshot().get("batch_query_key","StudyID");query_mode=str(payload.get("query_mode") or direct_key)
-        if query_mode not in {"PatientID",direct_key}:return jsonify(error=_("Deze zoekmethode is niet door beheer toegestaan.")),400
+        planner_id=str(payload.get("planner_id") or "").strip();plan=accessible_planner(planner_id) if planner_id else None
+        if plan and query_mode!="StudyInstanceUID":return jsonify(error=_("Een planneroverdracht moet op StudyInstanceUID zoeken.")),400
+        if query_mode not in {"PatientID",direct_key} and not (plan and query_mode=="StudyInstanceUID"):return jsonify(error=_("Deze zoekmethode is niet door beheer toegestaan.")),400
         roles=payload.get("column_roles",[])
         if not isinstance(roles,list):return jsonify(error=_("De kolomindeling is ongeldig.")),400
         if any(role=="unselected" for role in roles):return jsonify(error=_("Selecteer voor iedere kolom een kolomtype of verwijder de kolom.")),400
         selected=[str(role) for role in roles if role not in {"ignore","skip"}]
         if len(selected)!=len(set(selected)):return jsonify(error=_("Elke kolombetekenis mag maar één keer worden gekozen.")),400
-        expected="study_current" if direct_key=="StudyID" else "accession_current"
+        expected="study_uid_current" if plan else "study_current" if direct_key=="StudyID" else "accession_current"
         if query_mode!="PatientID" and roles and expected not in roles:return jsonify(error=_("De verplichte huidige zoekkolom ontbreekt.")),400
         if query_mode=="PatientID":
             rows=payload.get("rows",[])
@@ -222,8 +245,11 @@ def register_routes(app):
                 clean.append({"query_key":"PatientID","query_value":patient_id,"new_patient_id":new_id,"new_patient_name":new_name,"mapping":{"InstitutionName":{"desired":"ANONYMIZED"}},"selection":selection})
             rows=clean
         else:
-            try: rows=parse_rows(payload.get("rows"),project,direct_key)
+            try: rows=parse_rows(payload.get("rows"),project,query_mode if plan else direct_key)
             except ValueError as exc: return jsonify(error=str(exc)),400
+        if plan:
+            problem=planner_handoff_problem(planner_id,rows)
+            if problem:return jsonify(error=problem),409
         if not project:return jsonify(error=_("Een projectnaam is verplicht.")),400
         raw_export=bool(payload.get("raw_export"))
         if raw_export and not raw_export_allowed():abort(403)
@@ -234,6 +260,9 @@ def register_routes(app):
         job={"id":job_id,"owner":identity(),"client_ip":client_ip(),"study_ids":[],"selection":[],"options":options,"settings":snapshot}
         store.create_job(job);store.create_batch_project(project_id,project,identity(),query_mode,rows,job_id,profile_meta,raw_export)
         store.audit(job_id,identity(),client_ip(),"RAW_BATCH_QUEUED" if raw_export else "BATCH_PROFILE_SELECTED",[],{"project_id":project_id,"export_profile":profile_meta})
+        if plan:
+            store.mark_planner_handoff(planner_id,[row["query_value"] for row in rows],project_id,project,identity())
+            store.audit("BATCH_PLANNER",identity(),client_ip(),"PLANNER_HANDOFF",[],{"plan_id":planner_id,"project_id":project_id,"studies":len(rows),"patients":len({row["new_patient_id"].casefold() for row in rows})})
         return jsonify(id=job_id,project_id=project_id,status="queued"),201
 
     @app.get("/api/batch/projects")
@@ -244,7 +273,7 @@ def register_routes(app):
             project["can_manage"]=bool(session.get("is_admin")) or project["owner"].casefold()==identity().casefold()
             for item in project["items"]:
                 payload=item.pop("payload",None) or {}
-                if project["can_manage"] and item["status"] in BATCH_ERROR_STATUSES and not payload.get("selection"):
+                if project["can_manage"] and item["status"] in BATCH_ERROR_STATUSES and not payload.get("selection") and payload.get("query_key")!="StudyInstanceUID":
                     item["query_value"]=str(payload.get("query_value") or payload.get("exam_id",""))
         return jsonify(projects=projects)
 
@@ -259,6 +288,7 @@ def register_routes(app):
         if not item:abort(404)
         if item["status"] not in BATCH_ERROR_STATUSES:return jsonify(error=_("Alleen regels met een fout kunnen worden gecorrigeerd.")),409
         if (item.get("payload") or {}).get("selection"):return jsonify(error=_("Deze regel is handmatig geselecteerd en heeft geen onderzoeksnummer.")),400
+        if (item.get("payload") or {}).get("query_key")=="StudyInstanceUID":return jsonify(error=_("Deze regel komt uit de Batch planner en heeft geen onderzoeksnummer om te corrigeren.")),400
         value=str((request.get_json(silent=True) or {}).get("query_value","")).strip()
         if not value:return jsonify(error=_("Vul een onderzoeksnummer in.")),400
         if len(value)>16:return jsonify(error=_("Het onderzoeksnummer mag maximaal 16 tekens lang zijn.")),400
@@ -305,6 +335,190 @@ def register_routes(app):
         if not project:abort(404)
         if not session.get("is_admin") and project["owner"].casefold()!=identity().casefold():abort(403)
         store.delete_batch_project(project_id);store.audit("BATCH_PROJECT",identity(),client_ip(),"BATCH_PROJECT_METADATA_DELETED",[],{"project_id":project_id});return jsonify(ok=True)
+
+    # --- Batch planner -------------------------------------------------
+    def planner_rows(payload):
+        rows=payload.get("rows")
+        if not isinstance(rows,list) or len(rows)>20000:raise ValueError(_("Plak minimaal één en maximaal 20.000 regels."))
+        return planner_logic.parse_patient_rows(rows)
+
+    def planner_pending_studies(plan_id):
+        patients={p["position"]:p for p in store.planner_patients(plan_id)}
+        studies=[s for s in store.planner_studies(plan_id) if s["selected"] and not s["handoff_project_id"]]
+        studies.sort(key=lambda s:(s["patient_position"],s["study_date"] or "99999999",s["study_uid"]))
+        return patients,studies
+
+    def planner_pseudonym_problems(plan_id):
+        patients,studies=planner_pending_studies(plan_id)
+        needed=[patients[position] for position in sorted({s["patient_position"] for s in studies})]
+        problems=planner_logic.pseudonym_problems(needed)
+        problems+=[p for p in planner_logic.pseudonym_problems(list(patients.values()),require=False) if p not in problems]
+        return problems,patients,studies
+
+    def planner_handoff_problem(plan_id,rows):
+        problems,patients,studies=planner_pseudonym_problems(plan_id)
+        if problems:return _("De pseudonimisering in de Batch planner is nog niet compleet: {problems}", problems=" ".join(problems[:5]))
+        by_uid={s["study_uid"]:patients[s["patient_position"]] for s in studies}
+        for index,row in enumerate(rows,1):
+            patient=by_uid.get(row["query_value"])
+            if not patient:return _("Batchregel {index} is geen geselecteerd en nog niet overgedragen onderzoek uit deze planning.", index=index)
+            if row["new_patient_id"]!=patient["desired_patient_id"] or row["new_patient_name"]!=(patient["desired_patient_name"] or patient["desired_patient_id"]):
+                return _("Batchregel {index}: het gewenste patiëntnummer of de naam wijkt af van de Batch planner. Pas pseudonummers aan in de planner.", index=index)
+        if len({row["query_value"] for row in rows})!=len(rows):return _("Een onderzoek komt meerdere keren voor in de overdracht.")
+        return ""
+
+    def planner_summary(plan):
+        info=next((item for item in store.list_planners() if item["id"]==plan["id"]),{})
+        return {**{key:plan[key] for key in ("id","name","owner","created_utc","updated_utc","updated_by")},"filter":plan["filter"],"view":plan["view"],
+                "patient_counts":info.get("patient_counts",{}),"patients":info.get("patients",0),"querying":info.get("querying",0),
+                "can_delete":bool(session.get("is_admin")) or plan["owner"].casefold()==identity().casefold()}
+
+    @app.get("/batch/planner")
+    def planner_list_page():
+        if not batch_allowed():abort(403)
+        return render_template("batch_planner_list.html",user=identity(),csrf=session["csrf"],admin=bool(session.get("is_admin")))
+
+    @app.get("/batch/planner/<plan_id>")
+    def planner_page(plan_id):
+        plan=accessible_planner(plan_id)
+        return render_template("batch_planner.html",user=identity(),csrf=session["csrf"],admin=bool(session.get("is_admin")),plan_id=plan["id"],plan_name=plan["name"],per_page_choices=planner_logic.PER_PAGE_CHOICES,filter_fields=planner_logic.translated(planner_logic.FILTER_FIELDS),filter_operators=planner_logic.translated(planner_logic.FILTER_OPERATORS),export_columns=planner_logic.export_column_choices())
+
+    @app.get("/api/planner/plans")
+    def planner_list():
+        if not batch_allowed():abort(403)
+        plans=[plan for plan in store.list_planners() if planner_access(plan)]
+        for plan in plans:plan["can_delete"]=bool(session.get("is_admin")) or plan["owner"].casefold()==identity().casefold()
+        return jsonify(plans=plans,shared=planner_shared_allowed())
+
+    @app.post("/api/planner/plans")
+    def planner_create():
+        if not batch_allowed():abort(403)
+        payload=request.get_json(silent=True) or {};name=str(payload.get("name","")).strip()
+        if not name or len(name)>100:return jsonify(error=_("Geef de planning een naam van maximaal 100 tekens.")),400
+        try:patients,notes=planner_rows(payload)
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        plan_id=str(uuid.uuid4());store.create_planner(plan_id,name,identity(),patients)
+        store.audit("BATCH_PLANNER",identity(),client_ip(),"PLANNER_CREATED",[],{"plan_id":plan_id,"patients":len(patients)})
+        return jsonify(id=plan_id,patients=len(patients),notes=notes),201
+
+    @app.get("/api/planner/plans/<plan_id>")
+    def planner_detail(plan_id):
+        return jsonify(plan=planner_summary(accessible_planner(plan_id)))
+
+    @app.delete("/api/planner/plans/<plan_id>")
+    def planner_delete(plan_id):
+        plan=accessible_planner(plan_id)
+        if not session.get("is_admin") and plan["owner"].casefold()!=identity().casefold():return jsonify(error=_("Alleen de eigenaar of beheer kan een planning verwijderen.")),403
+        store.delete_planner(plan_id);store.audit("BATCH_PLANNER",identity(),client_ip(),"PLANNER_DELETED",[],{"plan_id":plan_id});return jsonify(ok=True)
+
+    @app.post("/api/planner/plans/<plan_id>/patients")
+    def planner_add_patients(plan_id):
+        accessible_planner(plan_id)
+        try:patients,notes=planner_rows(request.get_json(silent=True) or {})
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        existing=store.planner_patients(plan_id);known={p["patient_id"].casefold():p for p in existing}
+        merged=[{**known.get(p["patient_id"].casefold(),{}),**{k:v for k,v in p.items() if v}} for p in patients]
+        merged_keys={p["patient_id"].casefold() for p in merged}
+        problems=planner_logic.pseudonym_problems(merged+[p for p in existing if p["patient_id"].casefold() not in merged_keys],require=False)
+        if problems:return jsonify(error=" ".join(problems)),400
+        added,updated=store.add_planner_patients(plan_id,patients,identity())
+        store.audit("BATCH_PLANNER",identity(),client_ip(),"PLANNER_PATIENTS_ADDED",[],{"plan_id":plan_id,"added":added,"updated":updated})
+        return jsonify(added=added,updated=updated,notes=notes)
+
+    @app.post("/api/planner/plans/<plan_id>/retry")
+    def planner_retry(plan_id):
+        accessible_planner(plan_id);return jsonify(retried=store.retry_planner_patients(plan_id,identity()))
+
+    @app.post("/api/planner/plans/<plan_id>/listing")
+    def planner_listing(plan_id):
+        plan=accessible_planner(plan_id);payload=request.get_json(silent=True) or {}
+        tree=planner_logic.normalize_filter(payload["filter"]) if "filter" in payload else planner_logic.normalize_filter(plan["filter"])
+        view=plan["view"] if not isinstance(payload.get("view"),dict) else payload["view"]
+        try:per_page=int(view.get("per_page",25))
+        except (TypeError,ValueError):per_page=25
+        view={"per_page":per_page if per_page in planner_logic.PER_PAGE_CHOICES else 25,"only_matches":bool(view.get("only_matches")),"only_match_studies":bool(view.get("only_match_studies")),"sort":"asc" if view.get("sort")=="asc" else "desc"}
+        if payload.get("save",True) is not False and (tree!=planner_logic.normalize_filter(plan["filter"]) or view!=plan["view"]):store.save_planner_view(plan_id,tree,view,identity())
+        studies=store.planner_studies(plan_id);patients=store.planner_patients(plan_id)
+        try:page=int(payload.get("page",1))
+        except (TypeError,ValueError):page=1
+        listing=planner_logic.build_listing(patients,studies,tree,page,view["per_page"],view["only_matches"],view["sort"])
+        return jsonify(listing=listing,filter=tree,view=view,suggestions=planner_logic.suggestions(studies),plan=planner_summary(store.get_planner(plan_id)))
+
+    @app.post("/api/planner/plans/<plan_id>/selection")
+    def planner_selection(plan_id):
+        accessible_planner(plan_id);payload=request.get_json(silent=True) or {}
+        uids=payload.get("uids",[]);positions=payload.get("review_positions",[])
+        if not isinstance(uids,list) or not isinstance(positions,list) or len(uids)>10000 or len(positions)>max(planner_logic.PER_PAGE_CHOICES):
+            return jsonify(error=_("Selecteren kan alleen per pagina.")),400
+        changed=store.set_planner_selection(plan_id,[str(uid) for uid in uids],bool(payload.get("selected")),identity()) if uids else 0
+        try:reviewed=store.set_planner_reviewed(plan_id,[int(p) for p in positions],identity()) if positions else 0
+        except (TypeError,ValueError):return jsonify(error=_("Ongeldige pagina.")),400
+        return jsonify(changed=changed,reviewed=reviewed)
+
+    @app.post("/api/planner/plans/<plan_id>/reviewed")
+    def planner_reviewed(plan_id):
+        accessible_planner(plan_id);payload=request.get_json(silent=True) or {};positions=payload.get("positions",[])
+        if not isinstance(positions,list) or len(positions)>max(planner_logic.PER_PAGE_CHOICES):return jsonify(error=_("Markeren kan alleen per pagina.")),400
+        try:changed=store.set_planner_reviewed(plan_id,[int(p) for p in positions],identity(),payload.get("reviewed",True) is not False)
+        except (TypeError,ValueError):return jsonify(error=_("Ongeldige pagina.")),400
+        return jsonify(changed=changed)
+
+    @app.get("/api/planner/plans/<plan_id>/export.xlsx")
+    def planner_export(plan_id):
+        plan=accessible_planner(plan_id)
+        requested=[c.strip() for c in str(request.args.get("columns","")).split(",") if c.strip()]
+        try:headers,types,rows,patient_count=planner_logic.export_rows(store.planner_patients(plan_id),store.planner_studies(plan_id),requested)
+        except ValueError as error:return jsonify(error=str(error)),400
+        if not rows:return jsonify(error=_("Selecteer eerst onderzoeken; er is nog niets geselecteerd.")),409
+        columns=[key for key in planner_logic.EXPORT_COLUMNS if key in set(requested)]
+        store.audit("BATCH_PLANNER",identity(),client_ip(),"PLANNER_EXPORTED",[],{"plan_id":plan_id,"studies":len(rows),"patients":patient_count,"columns":columns})
+        safe=re.sub(r"[^A-Za-z0-9._-]+","_",plan["name"]).strip("._-") or _("planning")
+        filename=f"{safe[:60]}-{_('selectie')}-{time.strftime('%Y%m%d')}.xlsx"
+        data=xlsx_writer.build_xlsx(_("Selectie"),headers,rows,types)
+        return Response(data,mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",headers={"Content-Disposition":f'attachment; filename="{filename}"',"Cache-Control":"no-store"})
+
+    @app.get("/api/planner/plans/<plan_id>/pseudonyms")
+    def planner_pseudonyms(plan_id):
+        accessible_planner(plan_id);patients={p["position"]:p for p in store.planner_patients(plan_id)};counts={};locked=set()
+        for study in store.planner_studies(plan_id):
+            if study["handoff_project_id"]:locked.add(study["patient_position"])
+            if study["selected"] or study["handoff_project_id"]:counts[study["patient_position"]]=counts.get(study["patient_position"],0)+1
+        rows=[{"position":position,"patient_id":patients[position]["patient_id"],"desired_patient_id":patients[position]["desired_patient_id"],"desired_patient_name":patients[position]["desired_patient_name"],"studies":counts[position],"locked":position in locked} for position in sorted(counts)]
+        problems,_patients,_studies=planner_pseudonym_problems(plan_id)
+        return jsonify(patients=rows,problems=problems)
+
+    @app.put("/api/planner/plans/<plan_id>/pseudonyms")
+    def planner_save_pseudonyms(plan_id):
+        accessible_planner(plan_id);entries=(request.get_json(silent=True) or {}).get("entries",[])
+        if not isinstance(entries,list) or len(entries)>20000:return jsonify(error=_("Ongeldige invoer.")),400
+        patients={p["patient_id"].casefold():p for p in store.planner_patients(plan_id)}
+        locked={s["patient_position"] for s in store.planner_studies(plan_id) if s["handoff_project_id"]}
+        errors=[];changes={}
+        for index,entry in enumerate(entries,1):
+            if not isinstance(entry,dict):return jsonify(error=_("Regel {index} is ongeldig.", index=index)),400
+            patient_id=str(entry.get("patient_id","")).strip();patient=patients.get(patient_id.casefold())
+            if not patient:errors.append(_("Patiëntnummer {patient_id} staat niet in deze planning.", patient_id=patient_id or _("(leeg)")));continue
+            desired=str(entry.get("desired_patient_id","")).strip();name=str(entry.get("desired_patient_name","")).strip()
+            if (desired,name)==(patient["desired_patient_id"],patient["desired_patient_name"]):continue
+            if patient["position"] in locked:errors.append(_("Patiëntnummer {patient_id} is al (deels) overgedragen; het pseudonummer ligt vast.", patient_id=patient_id));continue
+            if len(desired)>planner_logic.MAX_VALUE_LENGTH or len(name)>planner_logic.MAX_VALUE_LENGTH:errors.append(_("Patiëntnummer {patient_id}: waarde langer dan {limit} tekens.", patient_id=patient_id, limit=planner_logic.MAX_VALUE_LENGTH));continue
+            changes[patient["position"]]=(desired,name);patient.update(desired_patient_id=desired,desired_patient_name=name)
+        errors+=planner_logic.pseudonym_problems(list(patients.values()),require=False)
+        if errors:return jsonify(error=" ".join(dict.fromkeys(errors))),400
+        if changes:store.save_planner_pseudonyms(plan_id,changes,identity());store.audit("BATCH_PLANNER",identity(),client_ip(),"PLANNER_PSEUDONYMS_SAVED",[],{"plan_id":plan_id,"patients":len(changes)})
+        problems,_patients,_studies=planner_pseudonym_problems(plan_id)
+        return jsonify(saved=len(changes),problems=problems)
+
+    @app.get("/api/planner/plans/<plan_id>/handoff")
+    def planner_handoff(plan_id):
+        plan=accessible_planner(plan_id);problems,patients,studies=planner_pseudonym_problems(plan_id)
+        if not studies:return jsonify(error=_("Er zijn geen geselecteerde onderzoeken die nog niet zijn overgedragen.")),409
+        if problems:return jsonify(error=_("Vul eerst de pseudonimisering in: {problems}", problems=" ".join(problems[:5])),problems=problems),409
+        rows=[]
+        for study in studies:
+            patient=patients[study["patient_position"]]
+            rows.append({"study_uid":study["study_uid"],"study_date":study["study_date"],"description":study["description"],"modalities":study["modalities"],"patient_id":patient["patient_id"],"desired_patient_id":patient["desired_patient_id"],"desired_patient_name":patient["desired_patient_name"] or patient["desired_patient_id"]})
+        return jsonify(name=plan["name"],rows=rows)
 
     @app.get("/settings")
     def settings_page():
@@ -389,7 +603,7 @@ def register_routes(app):
         if not valid_local_password(password):return jsonify(error=_("Gebruik minimaal 12 tekens met hoofdletter, kleine letter en cijfer.")),400
         try:
             store.create_user(username,password,display,bool(payload.get("is_admin")))
-            store.update_local_user(username,display,bool(payload.get("is_admin")),True,None,bool(payload.get("single_export_access",True)),bool(payload.get("batch_export_access",False)),bool(payload.get("batch_export_denied",False)),bool(payload.get("raw_export_access",False)))
+            store.update_local_user(username,display,bool(payload.get("is_admin")),True,None,bool(payload.get("single_export_access",True)),bool(payload.get("batch_export_access",False)),bool(payload.get("batch_export_denied",False)),bool(payload.get("raw_export_access",False)),bool(payload.get("planner_shared_access",False)))
         except sqlite3.IntegrityError:return jsonify(error=_("Deze gebruikersnaam bestaat al.")),409
         store.audit("USER",identity(),client_ip(),"LOCAL_USER_CREATED",[],{"target":username,"is_admin":bool(payload.get("is_admin"))})
         log.info("local_user_created actor=%s username=%s admin=%s",identity(),username,bool(payload.get("is_admin")));return jsonify(ok=True),201
@@ -401,7 +615,7 @@ def register_routes(app):
         if not display:return jsonify(error=_("De weergavenaam is verplicht.")),400
         if password and not valid_local_password(password):
             return jsonify(error=_("Gebruik minimaal 12 tekens met hoofdletter, kleine letter en cijfer.")),400
-        try:changed=store.update_local_user(username,display,bool(payload.get("is_admin")),bool(payload.get("enabled")),password or None,bool(payload.get("single_export_access",True)),bool(payload.get("batch_export_access",False)),bool(payload.get("batch_export_denied",False)),bool(payload.get("raw_export_access",False)))
+        try:changed=store.update_local_user(username,display,bool(payload.get("is_admin")),bool(payload.get("enabled")),password or None,bool(payload.get("single_export_access",True)),bool(payload.get("batch_export_access",False)),bool(payload.get("batch_export_denied",False)),bool(payload.get("raw_export_access",False)),bool(payload.get("planner_shared_access",False)))
         except ValueError as exc:return jsonify(error=str(exc)),409
         if not changed:return jsonify(error=_("Deze lokale gebruiker bestaat niet.")),404
         store.audit("USER",identity(),client_ip(),"LOCAL_USER_UPDATED",[],{"target":username,"is_admin":bool(payload.get("is_admin")),"enabled":bool(payload.get("enabled")),"password_changed":bool(password)})
@@ -421,9 +635,9 @@ def register_routes(app):
     @admin_required
     def update_user_access(username):
         payload=request.get_json(silent=True) or {}
-        changed=store.update_user_access(username,bool(payload.get("single_export_access",True)),bool(payload.get("batch_export_access",False)),bool(payload.get("batch_export_denied",False)),bool(payload.get("raw_export_access",False)))
+        changed=store.update_user_access(username,bool(payload.get("single_export_access",True)),bool(payload.get("batch_export_access",False)),bool(payload.get("batch_export_denied",False)),bool(payload.get("raw_export_access",False)),bool(payload.get("planner_shared_access",False)))
         if not changed:abort(404)
-        store.audit("USER",identity(),client_ip(),"USER_ACCESS_UPDATED",[],{"target":username,"raw_export_access":bool(payload.get("raw_export_access",False))});return jsonify(ok=True)
+        store.audit("USER",identity(),client_ip(),"USER_ACCESS_UPDATED",[],{"target":username,"raw_export_access":bool(payload.get("raw_export_access",False)),"planner_shared_access":bool(payload.get("planner_shared_access",False))});return jsonify(ok=True)
 
     @app.post("/api/query/studies")
     def query_studies():
