@@ -533,6 +533,7 @@
  "Onderzoeksnummers": "Study numbers",
  "Ongeldig CA-certificaat: {error}": "Invalid CA certificate: {error}",
  "Ongeldig anonimisatieprofiel.": "Invalid anonymisation profile.",
+ "Ongeldig logobestand.": "Invalid logo file.",
  "Ongeldige DICOM-tag in {action}.": "Invalid DICOM tag in {action}.",
  "Ongeldige batchquery.": "Invalid batch query.",
  "Ongeldige batchwachtstatus.": "Invalid batch waiting status.",

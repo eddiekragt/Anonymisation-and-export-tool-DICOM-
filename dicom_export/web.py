@@ -72,7 +72,7 @@ def register_routes(app):
             log.warning("csrf_rejected request_id=%s method=%s path=%s identity=%s token_present=%s",g.request_id,request.method,request.path,user,bool(request.headers.get("X-CSRF-Token") or request.form.get("csrf")))
             if request.path.startswith("/api/"):return jsonify(error=_("CSRF-validatie mislukt. Vernieuw de pagina en probeer opnieuw.")),403
             abort(403)
-        public=request.path in {"/login","/api/login","/i18n.js","/api/language"} or request.path.startswith("/static/")
+        public=request.path in {"/login","/api/login","/i18n.js","/api/language"} or request.path.startswith(("/static/","/branding/"))
         if not user and not public:return render_template("login.html",csrf=session["csrf"]),401
         if user and session.get("must_change_password") and request.path not in {"/change-password","/api/change-password","/api/logout"} and not request.path.startswith("/static/"):
             return render_template("change_password.html",csrf=session["csrf"],user=user)

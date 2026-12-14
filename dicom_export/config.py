@@ -288,6 +288,10 @@ class SettingsManager:
             selected["version"]=int(selected.get("version",1))+1
         for key in ("viewer_file", "viewer_version", "viewer_sha256"):
             if key in payload: current[key] = str(payload[key])
+        if "application_logo" in payload:
+            logo=str(payload["application_logo"] or "")
+            if logo not in {"", "logo.png", "logo.jpg"}: raise ValueError(_("Ongeldig logobestand."))
+            current["application_logo"]=logo
         with self.lock:
             self._sync_legacy(current);self._write(current); self.values = current
         return self.snapshot(public=True)

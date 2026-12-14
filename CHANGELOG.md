@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.1 - 2026-12-14
+
+- Fix: the login page showed a broken-image box for the logo. The logo is now reachable before signing in, an uploaded logo is actually stored in the settings, and a logo whose file is missing is no longer shown.
+
 ## 2.1.0 - 2026-12-14
 
 - New: **Batch planner** (menu *Batch planner*). Paste a column of patient IDs; the application retrieves all studies per patient in the background with C-FIND (metadata only: date, modality, description, study and accession number, number of series/images; no images and no patient names).

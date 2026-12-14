@@ -32,7 +32,10 @@ def create_app(test_config=None):
     @app.context_processor
     def application_branding():
         cfg=settings.snapshot(public=True)
-        return {"application_title": cfg.get("application_title", "DICOM*DICOM"), "application_logo": cfg.get("application_logo", "")}
+        logo=cfg.get("application_logo", "")
+        # Only show a logo that really exists; otherwise browsers show a broken-image box.
+        if logo not in {"logo.png", "logo.jpg"} or not (app.config["DATA_DIR"] / "branding" / logo).is_file(): logo=""
+        return {"application_title": cfg.get("application_title", "DICOM*DICOM"), "application_logo": logo}
     i18n.init_app(app, settings)
     register_routes(app)
     return app
